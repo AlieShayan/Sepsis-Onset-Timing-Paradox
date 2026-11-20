@@ -1,54 +1,54 @@
-Dr Piero Lo Monaco
-Editor-in-Chief
-BMC Medical Informatics and Decision Making
-BioMed Central, Springer Nature
+Author:
+Dr Piero Lo Monaco (Editor in Chief)
+Journal:
+BMC Medical Informatics and Decision Making (Springer Nature)
+Date:
 
-20 November 2026
+20th November 2026
 
-Dear Dr Lo Monaco and Editorial Board Members,
+Dear Dr Lo Monaco, and Editorial Board Members
 
-We are delighted to submit our original research manuscript entitled "When Does Sepsis Prediction Precede Treatment? Retrospective Onset Mechanics, EHR Timelines, and Bedside Alert Workload in ICU Benchmarks" as a Research Article to BMC Medical Informatics and Decision Making.
+We would be pleased to submit this original article titled “When Does Sepsis Prediction Precede Treatment? Retrospective Onset Mechanics, EHR Timelines, and Bedside Alert Workload in ICU Benchmarks” for consideration as a Research Article in BMC Medical Informatics and Decision Making.
 
-Despite extensive literature reporting retrospective sepsis prediction models with AUROCs exceeding 0.80-0.88, real-world clinical implementation remains severely hindered by alert fatigue, low provider trust, and persistent uncertainty regarding whether machine-learning models provide timely warnings before clinical intervention occurs. Recent landmark investigations have reached contradictory conclusions: while Kamran et al. (NEJM AI) reported catastrophic performance collapses when excluding post-treatment decision periods, Dutta et al. (JAMA Network Open) demonstrated stable discriminative ranking across alternative intervention definitions, yet observed low prospective alert utility under realistic bedside workflows. To date, clinical informatics lacks an auditable, transparent benchmark framework that disentangles retrospective onset definitions, EHR timestamp granularity, and operational alert workload constraints.
+There is extensive literature in sepsis prediction models, achieving AUROCs above 0.80-0.88. However, in practice, significant issues prevent successful clinical deployment, including alert fatigue, poor trust and uncertainty around whether the machine learning predictions occur early enough to be beneficial. Recent studies on this topic have produced conflicting results. While one study found significant performance degradation when post-decision periods were removed (Kamran et al., NEJM AI), another study showed consistent discrimination performance between different definitions of intervention, but little utility in true prospective settings (Dutta et al., JAMA Network Open). The field of clinical informatics currently lacks a clear, verifiable benchmark system which accounts for differences in definitions of sepsis onset, EHR temporal resolution and alert workload.
 
-This study resolves these methodological controversies by conducting an end-to-end operational prospective-replay audit. We evaluate models across historical EHR eras in MIMIC-III (CareVue development, N = 12,964 stays; MetaVision prospective replay, N = 8,254 stays, 97,700 hourly surveillance windows) and replicate the 24-hour lookback floor boundary clustering analysis in modern MIMIC-IV (N = 1,596 incident sepsis cases documented under minute-resolved electronic medication administration records [eMAR]). We benchmark eight heterogeneous architectures spanning state-space models (BiMamba SSM), Mask-Aware Clinical Transformers, Gradient-Boosted Decision Trees (LightGBM, XGBoost), Random Forests, and Multi-Model Stacking Ensembles. 
+We resolve the discrepancies in this area by performing an end-to-end prospective replay benchmark. We benchmark models using historical time series in MIMIC-III data (CareVue model development, N=12,964; MetaVision prospective replay, N=8,254, 97,700 1-hr intervals). We also perform the 24-hr cut-off binning analysis in modern MIMIC-IV (N=1,596 cases of incident sepsis, recorded at sub-minute resolution in medication administration records [eMAR]). We benchmark eight varied model types, including state space models (BiMamba SSM), Mask-Aware Clinical Transformers, Gradient Boosted Decision Trees (LightGBM, XGBoost), Random Forests and Multi-Model Ensemble models.
 
-Formalizing an operational evaluation cascade (S -> V -> O -> D: sepsis onset, surveillance coverage, pre-treatment opportunity, and bedside detection yield), our primary findings include:
+We structure the investigation as an audit of performance according to sepsis onset (S), coverage during surveillance (V), pre-treatment opportunity (O) and detection at point-of-care (D) (S→V→O→D). Key findings include:
 
-1. Retrospective Lookback Flooring Creates Artificial Lead Time: We demonstrate analytically and verify empirically that in MIMIC-III, the apparent 99.3% pre-suspicion opportunity window is largely driven by a 24-hour SQL lookback boundary applied to first-bin assigned cases (66.2% of surveillance-covered stays; 67.2% of all incident cases). We confirm that this boundary artifact persists in modern MIMIC-IV, where 22.24% of incident sepsis episodes similarly cluster at the 24-hour lookback floor.
+A 24-hr look-back cut-off artificially creates lead-time in sepsis prediction. We demonstrate analytically and verify empirically that in MIMIC-III, the large proportion (99.3%) of patients with pre-suspicion opportunity is largely driven by application of a 24-hr SQL cut-off on first bin assignment of incident sepsis. This occurs in 66.2% of cases covered during surveillance, and 67.2% of all incident cases. We confirm this effect still occurs in modern MIMIC-IV, with 22.24% of incident sepsis cases occurring at the 24-hr cut-off.
 
-2. Early-Warning Windows Collapsed by Coarse-Grained EHR Timestamps: When early warning is evaluated against calendar-day grouped prescription records with midnight truncation, all definite pre-treatment observations among the 151 surveillance-covered sepsis stays disappear (0/151). This exposes the severe vulnerability of early-warning evaluations to EHR administrative timestamp artifacts.
+Coarse-grained EHR timestamps cause loss of early warning opportunities. If early warning is performed based on prescriptions binned at daily level (with data truncated at midnight), then all definite pre-treatment observations in the 151 surveillance-covered sepsis cases are completely lost (0/151). Thus, early warning performance is extremely vulnerable to artefacts in the EHR administrative timestamps.
 
-3. Realistic Bedside Workload Caps Severely Bound Detection Sensitivity: Under an operational alert workload ceiling of 10 alert episodes per 100 patient-days with 12-hour refractory alert suppression, bedside detection sensitivity across the full population is capped at only 1.72% (7/408 detected patients; NNE: 58.1). Furthermore, theoretical simulation of the alert frontier demonstrates that even an idealized classifier with AUROC 0.85 under ICU hourly prevalence (0.694%) achieves at most 10.81% sensitivity and 18.00% PPV under bedside workload constraints (>82% false alerts), proving that high AUROC cannot overcome extreme class imbalance under realistic clinician workload limits.
+Realistic alert workload limits drastically limit sensitivity. With a realistic alert workload limit of 10 alerts per 100 patient days, with 12-hr period of alert desensitisation, detection sensitivity is limited to very low levels in the overall population (1.72%, 7/408 detected cases, NNE: 58.1). Hypothetically simulating the alert boundary shows that even an ideal classifier with AUROC 0.85, when considering ICU hourly prevalence (0.694%), can achieve a maximum sensitivity of 10.81% and PPV of 18.00% under realistic bedside alert budget constraints (over 82% of alerts are false positives). Therefore, despite high AUROC values, severe class imbalance due to operational constraints on clinicians' alert workload means sensitivity cannot be increased beyond a certain level.
 
-BMC Medical Informatics and Decision Making is the ideal venue for this work, given its leading international focus on clinical decision support, evaluation of alarm fatigue, and translational informatics in critical care. This study provides a reproducible, TRIPOD+AI-compliant framework that equips intensivists, informaticians, and healthcare AI developers to assess whether retrospective benchmark performance translates into safe, actionable bedside utility.
+As BMC Medical Informatics and Decision Making focuses on decision support systems, alarm fatigue and translation of clinical informatics in critical care settings, this work is highly appropriate for publication in this journal. This work provides a repeatable benchmarking system compliant with TRIPOD+AI guidelines, allowing intensivists, informaticists and health care AI developers to determine whether high performance in retrospective benchmarks translates to safe and useful performance at the point of care.
 
-Declarations and Statements:
-- Originality: This manuscript represents original work that has not been published previously and is not under consideration for publication elsewhere.
-- Authorship: All listed authors have substantially contributed to the work, reviewed and approved the manuscript, and agreed to its submission.
-- Competing Interests: The authors declare that they have no financial or non-financial competing interests.
-- Ethics Approval and Data Access: Human data were obtained from the PhysioNet repository (MIMIC-III v1.4 and MIMIC-IV v2.2) under Credentialed Data Use Agreements. Both databases were approved by the Institutional Review Boards of Beth Israel Deaconess Medical Center and MIT; informed consent was waived as all data are de-identified in compliance with HIPAA.
-- Reproducibility and Code Availability: The entire codebase, feature extraction queries, statistical bootstrap routines, and figure/table serialization scripts are publicly available under the MIT license at: https://github.com/AlieShayan/Sepsis-Onset-Timing-Paradox (Release tag v1.0.1-freeze).
-- AI and Language Model Disclosure: Pre-submission language polishing, formatting checks, and pre-submission peer-review auditing were assisted by large language model interfaces, with all scientific analyses, data integrity, and written content fully reviewed, verified, and guaranteed by the authors.
-- Article Processing Charge (APC) Waiver Request: Both authors are affiliated with Shiraz University, an academic institution located in Iran. Due to international banking sanctions, researchers in Iran have no access to international financial payment systems (e.g., SWIFT, Visa, Mastercard) to transfer publication charges abroad. Furthermore, this study was conducted without external grant support or commercial funding. In accordance with Springer Nature / BioMed Central open access equity policies and discretionary financial hardship waivers, we respectfully request a 100% Article Processing Charge waiver for this manuscript upon acceptance.
+Statements:
+Originality: This manuscript contains original research and has not been submitted for publication elsewhere.
+Authorship: All authors have contributed significantly to this work. They have reviewed and approved the manuscript.
+Competing Interests: None declared.
+Ethics Statement and Data Access: Data from human participants was obtained from PhysioNet. Both MIMIC-III (v1.4) and MIMIC-IV (v2.2) were accessed via Credentialed Data Use Agreements. Both databases have been approved by IRB (Beth Israel Deaconess Medical Centre and MIT). As data was fully de-identified in compliance with HIPAA, informed consent was waived.
+Reproducibility and Code: Complete code, feature extraction queries, bootstrapping methods and figure/table rendering code is publicly available on GitHub, under MIT license: https://github.com/AlieShayan/Sepsis-Onset-Timing-Paradox (Tag v1.0.1-freeze).
+AI/Language Model: Large language models were used to improve language, formatting, and pre-review of the article. Scientific analysis, data integrity, and content has been fully reviewed, verified and guaranteed by authors.
+Waiver Request (APC): Both authors are affiliated to Shiraz University in Iran. Due to international Banking sanctions, researchers in Iran have no access to international banking services (SWIFT, Visa, Mastercard) to pay for international publication fees. Additionally, this work was not supported by external grants/funding. Therefore, as part of equitable policies in open access publishing by Springer Nature/BioMed Central, we kindly ask to waive the APC by 100% on acceptance of this manuscript.
+Reviewer Suggestions:
 
-Suggested Reviewers:
-1. Dr. Samaneh Kouchaki, PhD - Centre for Vision, Speech and Signal Processing (CVSSP), School of Computer Science and Electronic Engineering, University of Surrey, Guildford, UK. Expert in machine learning and deep learning for clinical time-series, early sepsis prediction, and clinical decision support systems. Email: samaneh.kouchaki@surrey.ac.uk
-2. Prof. Farid Zand, MD - Anesthesiology and Critical Care Research Center, Shiraz University of Medical Sciences, Shiraz, Iran. Expert in critical care medicine, clinical sepsis management, organ dysfunction, and intensive care outcomes. Email: zandf@sums.ac.ir
+Dr Samaneh Kouchaki (PhD) – Centre for Vision, Speech and Signal Processing (CVSSP), School of Computer Science and Electronic Engineering, University of Surrey, Guildford, UK. Machine Learning and Deep Learning expert; Early sepsis detection; Clinical decision support systems. Email: samaneh.kouchaki@surrey.ac.uk.
+Prof Farid Zand (MD) – Anesthesiology and Critical Care Research Center, Shiraz University of Medical Sciences, Shiraz, Iran. Critical care Medicine; Sepsis management; Organ dysfunction; Intensive care outcomes. Email: zandf@sums.ac.ir.
 
-Thank you for your consideration of our work.
-
-Sincerely,
+Thank you for considering this work.
+Kind regards,
 
 Somayeh Afrasiabi, Ph.D. (Corresponding Author)
 Assistant Professor
-Department of Computer Science and Engineering & IT
+Dept. of Computer Science and Engineering and IT
 School of Electrical and Computer Engineering
-Shiraz University, Shiraz, Iran
+Shiraz University, Shiraz, Iran.
 Email: afrasiabi@shirazu.ac.ir
 
 Alireza Shayan, B.Sc. & M.Sc. Candidate (First Author)
-Department of Computer Science and Engineering & IT
+Dept. of Computer Science and Engineering and IT
 School of Electrical and Computer Engineering
-Shiraz University, Shiraz, Iran
+Shiraz University, Shiraz, Iran.
 Email: Ali404@hafez.shirazu.ac.ir / alirshayan@gmail.com
