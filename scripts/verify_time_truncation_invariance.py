@@ -109,7 +109,7 @@ def run_time_truncation_audit():
     unique_decision_pairs = df_test[["ICUSTAY_ID", "WINDOW_END_HOUR"]].drop_duplicates().sort_values(["ICUSTAY_ID", "WINDOW_END_HOUR"])
     logger.info(f"Identified {len(unique_decision_pairs)} unique patient-decision pairs across {len(test_stays)} stays.")
 
-    for sid in test_stays:
+    for stay_idx, sid in enumerate(test_stays, start=1):
         df_stay = df_test[df_test["ICUSTAY_ID"] == sid].sort_values("WINDOW_END_HOUR")
         hours = df_stay["WINDOW_END_HOUR"].drop_duplicates().tolist()
         for h in hours:
@@ -129,7 +129,7 @@ def run_time_truncation_audit():
             discrepancies_tensor.append(diff_tensor)
             discrepancies_tab.append(diff_tab)
             tested_pairs.append({
-                "icustay_id": int(sid),
+                "anonymized_stay_index": stay_idx,
                 "decision_hour": float(h),
                 "diff_sequence_tensor": diff_tensor,
                 "diff_tabular_summary": diff_tab,

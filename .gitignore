@@ -11,6 +11,7 @@ miniconda3/
 
 # Data and large artifacts
 data/raw/
+reports/tables/tri_onset_labels_*.csv
 *.csv.gz
 *.tar.gz
 *.parquet
