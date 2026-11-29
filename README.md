@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 [![Reproducibility](https://img.shields.io/badge/Reproducibility-Audit_Grade-brightgreen.svg)](#reproducibility--verification)
 [![MIMIC-III v1.4](https://img.shields.io/badge/EHR_Database-MIMIC--III_v1.4-lightgrey.svg)](https://physionet.org/content/mimiciii/1.4/)
+[![MIMIC-IV v3.1](https://img.shields.io/badge/Replication-MIMIC--IV_v3.1-lightgrey.svg)](https://physionet.org/content/mimiciv/3.1/)
 
 This repository contains the official analytical audit suite, evaluation pipelines, data ledgers, and publication figures for the investigation:
 
@@ -17,7 +18,7 @@ This repository contains the official analytical audit suite, evaluation pipelin
 
 Machine learning early-warning models for sepsis in intensive care units (ICUs) routinely report high discriminative performance (AUROC ≥ 0.80) ahead of consensus onset. However, when deployed at the bedside, systems frequently encounter alert fatigue, low positive predictive value (PPV), and skepticism regarding whether warnings precede meaningful clinical action.
 
-This investigation provides a rigorous, code-level forensic audit of sepsis early-warning evaluation across **four operational cascade stages ($S \to V \to O \to D$)** using the schema-documented MIMIC-III (v1.4) database ($N = 8,254$ adult ICU stays; 97,700 evaluated hourly surveillance windows):
+This investigation provides a rigorous, code-level forensic audit of sepsis early-warning evaluation across **four operational cascade stages ($S \to V \to O \to D$)** using the schema-documented MIMIC-III (v1.4) database ($N = 8,254$ adult ICU stays; 97,700 evaluated hourly surveillance windows) with cross-database replication in MIMIC-IV v3.1 ($N = 1,596$ incident sepsis stays; 69.61% eMAR-confirmed with tracked fallbacks):
 
 ```
   Total Incident Sepsis (S)          N = 408 stays (100.0%)
@@ -25,11 +26,11 @@ This investigation provides a rigorous, code-level forensic audit of sepsis earl
             ▼ [Surveillance Eligibility Window: Hours 19–30]
   Protocol Coverage (V)              N = 151 stays (37.0% of incident; 63.0% onset > 36h unreached)
             │
-            ▼ [Clinical Process Anchor: Tsusp vs. TRx,start]
+            ▼ [Clinical Process Anchor: Tsusp vs. 24-Class TRx,start]
   Opportunity Eligibility (O)        Under Tsusp: 150/151 (99.3%) governed by 24h Lookback Floor
-                                     Under TRx,start: 0/151 (0.0%) under midnight date coarsening
+                                     Under 24-class TRx,start: 68/151 definite (45.0%); [68, 111]/408 ([16.7%, 27.2%])
             │
-            ▼ [Operational Emitted Alert Budget: 10 episodes / 100 pt-days + 12h Lockout]
+            ▼ [Operational Emitted Alert Budget: 10 episodes / 100 pt-days + Explicit 12h Lockout]
   Timely Model Alert Detection (D)   N = 7 stays (1.72% whole-population yield; NNE = 58.1)
 ```
 
@@ -40,15 +41,14 @@ This investigation provides a rigorous, code-level forensic audit of sepsis earl
 
    $$G_i = T_{\text{susp}, i} - T_{\text{S3}, i} = 24\text{h} + h \cdot \text{frac}(x_i) < 25\text{h}$$
 
-   This structural flooring algebraically guarantees pre-suspicion opportunity in 99.3% of covered stays, reflecting an artifact of the 24-hour lookback convention rather than empirical biological early warning.
+   This structural flooring algebraically guarantees pre-suspicion opportunity in 99.3% of covered stays, reflecting an artifact of the 24-hour lookback convention rather than empirical biological early warning. In modern MIMIC-IV v3.1, 22.24% (355/1,596) similarly cluster within $[23, 25]\text{h}$ (`+24.30h` median).
 
-2. **The Midnight Date-Coarsening Collapse:**  
-   Prescription start dates standardly lack time of day (`prescriptions.startdate`). When assigned to midnight ($a_i = \text{00:00:00}$), all 408 sepsis stays exhibit documented antimicrobial orders prior to hour 3.83 of admission ($T_{\text{Rx,start}} \le 3.83\text{h}$, median $-12.6\text{h}$). Consequently, all surveillance decisions ($t \ge 19\text{h}$) occur post-prescription, collapsing evaluable pre-treatment cases to strictly **zero** ($N_+^{\text{Rx}} = 0$). Under interval-censored uncertainty $[a_i, b_i]$, pre-treatment opportunity is bounded within **[0.0%, 31.1%]** in surveillance-covered stays (and **[0.0%, 11.5%]** cohort-wide), compared to 99.3% under suspicion.
+2. **Filtered 24-Class Antimicrobial Timing & Sequence-Model Reversal ($\mathcal{R}_0^{\text{Rx}}$):**  
+   Evaluating pre-treatment opportunity against filtered 24-class systemic antimicrobial prescriptions (`prescriptions.startdate`, midnight-assigned $a_i = \text{00:00:00}$ with calendar-day uncertainty $[a_i, b_i)$) yields definite opportunity in **68/151 (45.0%)** covered MetaVision stays (43 indeterminate; cohort interval **[16.7%, 27.2%]**) and **[64, 65]/1,596 ([4.01%, 4.07%])** in MIMIC-IV (69.61% eMAR confirmed). In the restored uniform pre-antimicrobial risk set ($\mathcal{R}_0^{\text{Rx}}$: 4,548 active stays, 68 covered sepsis stays, 279 positive windows), deep sequence models lose their canonical advantage over Random Forest (**BiMamba SSM AUROC 0.6158**, Mask-Aware Transformer 0.5574 vs. **Random Forest 0.6308**; AUPRC $0.62\%\text{--}1.07\%$).
 
 3. **Bedside Workload and Detection Yield:**  
-   Across state-space models (BiMamba SSM), tree ensembles (LightGBM, XGBoost, Random Forest), deep transformers, and stacking meta-learners under natural prevalence ($\pi = 0.694\%$) and 12-hour refractory alert suppression:
-   - At an operational alert budget of 10 episodes / 100 patient-days ($K = 407$), top models detect **7 distinct patients** (PPV = 1.72%).
-   - Bedside evaluation workload requires **58.1 evaluations per detected patient** (NNE = 58.1), demonstrating that high offline AUROC does not circumvent clinical alarm burden.
+   Across all eight architectures under natural prevalence ($\pi = 0.694\%$) and explicit hourly 12-hour refractory lockout simulation:
+   - At an operational alert budget of 10 episodes / 100 patient-days ($K = 407$), top models (BiMamba SSM, LightGBM) detect **7 distinct patients** (PPV = 1.72%, **NNE = 58.1**; only 2/7 BiMamba timely detections precede filtered systemic antimicrobials), while pre-treated controls consume **52.3%–59.7%** of all emitted alerts.
 
 ---
 
@@ -56,33 +56,33 @@ This investigation provides a rigorous, code-level forensic audit of sepsis earl
 
 ```
 .
+├── manuscript_bmc_format.tex                 # Primary BMC submission LaTeX manuscript (single-column, double-spaced)
+├── manuscript_bmc_format.pdf                 # Compiled BMC manuscript PDF
+├── Additional_file_1_Supplementary_Material.tex/.pdf  # Supplementary Methods, Tables S1A–S5, Appendices 1–2
 ├── manuscript/
-│   ├── latex/
-│   │   ├── main.tex                  # Primary two-column camera-ready LaTeX source (strictly 8 pages)
-│   │   ├── main.pdf                  # Compiled two-column manuscript
-│   │   └── figures/                  # Publication vector PDF and PNG figure assets
-│   ├── arxiv/                        # Standalone arXiv preprint bundle (with public repo links)
-│   └── supplementary_material.md     # Extended clinical methods and variable dictionaries
+│   ├── latex/main.tex                        # Compact two-column LaTeX source & compiled PDF
+│   ├── arxiv/                                # Standalone arXiv preprint bundle
+│   └── supplementary_material.md             # Extended clinical methods and variable dictionaries
+├── src/data/
+│   ├── antimicrobial_dictionary.py           # Authoritative Section S1.5 24-class antimicrobial dictionary & route filters
+│   └── prediction_loader.py                  # Harmonized parquet loader & model display map
 ├── reports/
-│   ├── figures/                      # High-resolution (300 DPI) publication figures
-│   │   ├── Figure1_Clocks_and_Opportunity_Waterfall.{pdf,png}
-│   │   ├── Figure2_Operational_Alert_Budget_Frontier.{pdf,png}
-│   │   └── Figure3_Three_Stage_Decomposition.{pdf,png}
-│   └── tables/                       # Ground-truth summary tables & ledgers
-│       ├── Table1_Cohort_Progression_Ledger.csv
-│       ├── Table2_Pretreatment_Sepsis_Benchmark_CI.csv
-│       ├── Table3_Alert_Budget_Refractory_Workload.csv
-│       └── Table4_Two_Axis_Subgroup_Uncertainty_Matrix.csv
+│   ├── figures/                              # High-resolution (300 DPI) publication figures (Figures 1–3)
+│   ├── manifest/                             # Authoritative release manifest & SHA256 checksums
+│   └── tables/                               # Ground-truth summary tables & ledgers (Table 1, 2, 2B, 3, 4, S1D, S5)
 ├── scripts/
+│   ├── extract_tri_onset_labels.py           # MIMIC-III & MIMIC-IV (eMAR + fallbacks) tri-onset label extractor
+│   ├── reconcile_harmonized_antimicrobial_clocks.py # Parquet clock reconciliation against Section S1.5 dictionary
 │   ├── figures/
-│   │   └── generate_jamia_figures.py # Regenerates Figures 1, 2, and 3 from summary tables
+│   │   └── generate_jamia_figures.py         # Regenerates Figures 1, 2, and 3 from summary tables
 │   └── metrics/
-│       ├── compute_alert_budget_and_refractory.py # Table 3 workload & NNE calculations
-│       ├── compute_interval_censored_bounds.py    # Table 4 interval bounds [a_i, b_i]
+│       ├── compute_alert_budget_and_refractory.py # Table 3 explicit hourly 12h lockout workload & NNE
+│       ├── compute_interval_censored_bounds.py    # Table 4 interval bounds across MIMIC-III & MIMIC-IV
 │       ├── compute_patient_clustered_bootstrap.py # Patient-clustered 95% CIs
-│       ├── compute_pretreatment_sepsis_benchmark.py # Pre-treatment comparative pipeline
-│       └── generate_table1_cohort_progression_ledger.py # Tracing all 8,254 stays
-└── pyproject.toml                    # Environment specifications
+│       ├── compute_pretreatment_sepsis_benchmark.py # Table 2 & Table 2B (R0_Rx) comparative discrimination pipeline
+│       ├── generate_cross_database_lookback_table.py # Table S1D lookback floor replication summary
+│       └── generate_table1_cohort_progression_ledger.py # Table 1 tracing all 8,254 stays
+└── pyproject.toml                            # Environment specifications
 ```
 
 ---
@@ -110,11 +110,11 @@ python scripts/figures/generate_jamia_figures.py
 *Generated high-resolution vector PDFs and PNGs will be written directly to `reports/figures/`.*
 
 ### Tier 2: Raw Clinical Telemetry & Database Governance
-In compliance with international patient privacy regulations (HIPAA Safe Harbor) and the PhysioNet Credentialed Data Use Agreement (DUA), raw electronic health records from the **MIMIC-III v1.4** database cannot be redistributed within public source repositories.
+In compliance with international patient privacy regulations (HIPAA Safe Harbor) and the PhysioNet Credentialed Data Use Agreement (DUA), raw electronic health records from the **MIMIC-III v1.4** and **MIMIC-IV v3.1** databases cannot be redistributed within public source repositories.
 
-Researchers seeking to re-execute patient-level feature extraction or raw model inference from the primary database should:
+Researchers seeking to re-execute patient-level feature extraction or raw model inference from the primary databases should:
 1. Complete human subjects training (CITI Data or Specimens Only Research).
-2. Request credentialed access to MIMIC-III via [PhysioNet](https://physionet.org/content/mimiciii/1.4/).
+2. Request credentialed access to MIMIC-III and MIMIC-IV via [PhysioNet](https://physionet.org/).
 3. Execute the data preparation and cohort extraction pipelines pointing to their authenticated local database instance.
 
 ---
@@ -148,4 +148,4 @@ If you use this codebase, audit framework, or findings in your research, please 
 ## License & Data Access
 
 * **Codebase License:** Distributed under the terms of the [MIT License](LICENSE).
-* **Clinical Data:** Clinical records are sourced from the de-identified **MIMIC-III v1.4** database, hosted by PhysioNet under the PhysioNet Credentialed Data Use Agreement. Users must complete human subjects training (CITI Program) and obtain institutional approval through PhysioNet to access the underlying patient records.
+* **Clinical Data:** Clinical records are sourced from the de-identified **MIMIC-III v1.4** and **MIMIC-IV v3.1** databases, hosted by PhysioNet under the PhysioNet Credentialed Data Use Agreement. Users must complete human subjects training (CITI Program) and obtain institutional approval through PhysioNet to access the underlying patient records.

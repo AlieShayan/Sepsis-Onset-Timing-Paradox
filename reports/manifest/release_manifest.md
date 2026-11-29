@@ -1,8 +1,8 @@
 # Analytical Release Manifest and Reproducibility Checksums
 
-- **Manifest Version:** `1.0.0-freeze`
-- **Timestamp:** `2026-10-28T19:14:07.891328+00:00`
-- **Git Commit:** `73e7241`
+- **Manifest Version:** `2.0.0-reproducibility-audit`
+- **Timestamp:** `2026-11-28T13:59:12.922712+00:00`
+- **Git Commit:** `cb3549b`
 - **Environment:** Python 3.10.19 | NumPy 1.26.4 | Pandas 1.5.3
 
 ## 1. Tie-Aware First-Alert Predicate Verification
@@ -23,20 +23,30 @@
 ## 3. Cryptographic File Checksums (SHA256)
 | Relative File Path | SHA256 Checksum | Size (Bytes) |
 | :--- | :--- | :---: |
-| `reports/predictions/canonical_test_predictions_harmonized.parquet` | `c436a1bcea5e387dd2dc142f093120704a292abe5b0b5d05b56b21e4df0580d4` | 7,785,009 |
-| `reports/tables/Table1_Cohort_Progression_Ledger.csv` | `2619eeb455550153cd3f18274f4a859a0881ceeea5a8385e5a64c65b93f4310e` | 2,857 |
+| `reports/predictions/canonical_test_predictions_harmonized.parquet` | `271fb8038ddf15eede658b0b2ec6160bf2408b4f56d9e5814e13386b0936ba38` | 7,861,720 |
+| `reports/tables/Table1_Cohort_Progression_Ledger.csv` | `3f66c939c3fcfb104c8ffdbabb857612766f97a2afbeb13eb1c353129c604827` | 4,416 |
 | `reports/tables/Table2_Pretreatment_Sepsis_Benchmark_CI.csv` | `4c2b765a09a33eff7ba955ae1852df1ae54ec38adb11465d5dce00b04dc44701` | 2,058 |
+| `reports/tables/Table2B_PreAntimicrobial_R0_Rx_Benchmark_CI.csv` | `3dba1a7665ba8d88861b1abe833ece765d64e46b65421b2695cecb054f1e8e55` | 1,245 |
 | `reports/tables/Table3_Alert_Budget_Refractory_Workload.csv` | `20fa591c271622e67a87982159e9f17a7f6c49f30d77c782abf84bab21270a7f` | 4,337 |
-| `reports/tables/Table4_Two_Axis_Subgroup_Uncertainty_Matrix.csv` | `4b23f7b72752b58e1311bb5f91d22584fba1dea457db73a52e1f26014c8d3eaa` | 1,609 |
-| `reports/figures/Figure1_Clocks_and_Opportunity_Waterfall.pdf` | `941e11e3ceb5919804cf2c922eef69944ee04177dff779a50ab1d76e76d46739` | 60,550 |
-| `reports/figures/Figure1_Clocks_and_Opportunity_Waterfall.png` | `d95e5d22950afb4c2023cc8ef4b8d6f2beeb90ed4680d6e5be1e7d9c856ccd88` | 415,123 |
-| `reports/figures/Figure2_Operational_Alert_Budget_Frontier.pdf` | `e980412af01c9aacea4615494fd7e7c83323076c5b1fb2b1f1f12665126bb1a0` | 32,902 |
-| `reports/figures/Figure2_Operational_Alert_Budget_Frontier.png` | `3f653fd164789be8b6d756a514a7931b4a6d70aec3393d0c2896f97907c35cb7` | 437,004 |
-| `reports/figures/Figure3_Three_Stage_Decomposition.pdf` | `3beff49a387d8c34819a5dae56eb873eaf3100559a99ca97643882db015b7c5a` | 31,723 |
-| `reports/figures/Figure3_Three_Stage_Decomposition.png` | `8c1b97694d802b19cb6add1ed0aa4ff675e6dd56a0b1f1988088ea2ef5dd4665` | 298,458 |
-| `scripts/metrics/generate_table1_cohort_progression_ledger.py` | `c81df43adc118c0747c72b68729b11f2df3dc21a977c49e7b5b60243a292c776` | 9,514 |
-| `scripts/metrics/compute_pretreatment_sepsis_benchmark.py` | `24ec8045cc095b6dc12c4201a2606b529d1f03720f107db24ee849534f8e83ff` | 7,590 |
-| `scripts/metrics/compute_alert_budget_and_refractory.py` | `f30e310a9938e542c8569e89c21188de71e2540f21a07937fa85b293884fa97f` | 9,812 |
-| `scripts/metrics/compute_interval_censored_bounds.py` | `b1729e530f9b308d9b7098ef1189f7de64d2400094e40642d6058baf762925f8` | 8,619 |
-| `scripts/figures/generate_jamia_figures.py` | `be6af2844f0754704c422c6de6cc83ce7077d2525fbd473d52e310f7b0d9300f` | 11,745 |
-| `manuscript/draft_jamia_open_v1.md` | `24000f8931c2dbf78c24255fed1c1f279d77cb2939dfc8a32ec5b7292ecf175c` | 52,138 |
+| `reports/tables/Table4_Two_Axis_Subgroup_Uncertainty_Matrix.csv` | `da5469bdc9039100c12df3cc44d7fe20fe18e12cd35b0084b2e0c7607241ece2` | 3,374 |
+| `reports/tables/TableS1D_Cross_Database_Lookback_Floor_Summary.csv` | `6953ff8b421f7fca0d0fa6563c624ee8e0c8d176c7662986243c5e2b37cf638c` | 603 |
+| `reports/tables/TableS5_Theoretical_Alert_Frontier_Simulation.csv` | `535d6493d0b820df1dfcb1b7291f35075ce25dbac96130fb11258c736a1ed0e0` | 324 |
+| `reports/figures/Figure1_Clocks_and_Opportunity_Waterfall.pdf` | `2a166ffef4255744690bc7c819b4db8dd4365f0ad8413d63cb484fc3ee83b16f` | 39,025 |
+| `reports/figures/Figure1_Clocks_and_Opportunity_Waterfall.png` | `7e9f08b8c1dfa8bc5bc4a460db8d90cfd440fb70004b431808ba3bc3d1dfd142` | 413,934 |
+| `reports/figures/Figure2_Operational_Alert_Budget_Frontier.pdf` | `4e2c449c667119439fc49d85dab6439404b1803d0ca248b04e04db381596d932` | 26,785 |
+| `reports/figures/Figure2_Operational_Alert_Budget_Frontier.png` | `e9be71eb6f75f398f155bec0285d3abd4bbc509777df8926d00c2b7929967335` | 438,128 |
+| `reports/figures/Figure3_Three_Stage_Decomposition.pdf` | `d944fa1fa4d616c04e7ae7936a28d4084228ace5bda990c4024f62ce2ae7ca3e` | 28,423 |
+| `reports/figures/Figure3_Three_Stage_Decomposition.png` | `78e82252b76cf789e0c16e1f5ebc36f1b769e5d6e9ffba22149ab1b525f96bbe` | 205,960 |
+| `src/data/antimicrobial_dictionary.py` | `43eb0fbb2b50ac740f5083c14a060116cb7097f5ecc2ee02e93ff4d5050cfd71` | 5,766 |
+| `src/data/prediction_loader.py` | `60986df6372712b728f8057494fd0cde04327eea2f701d0983d7dd36b99965f4` | 1,691 |
+| `scripts/extract_tri_onset_labels.py` | `e976d11e75202a9b84d119eabd6f5cce4cb73e2df9df0b786cf631b32bdc61b8` | 24,771 |
+| `scripts/reconcile_harmonized_antimicrobial_clocks.py` | `738941ea28e69983ceebc1c3af108111e08f81f0ad247051bba9a1bf655064c6` | 9,817 |
+| `scripts/metrics/generate_table1_cohort_progression_ledger.py` | `c734668dde7c0831563fc83bcd8443058f37d4e51ef965ac4fff4ea1b3972032` | 16,149 |
+| `scripts/metrics/compute_pretreatment_sepsis_benchmark.py` | `3cf593bfa781ca4ba9b59fee1398ade9458b5a4de03adca07e6b8e53d8c6116a` | 12,481 |
+| `scripts/metrics/compute_alert_budget_and_refractory.py` | `069b2493731a1c266da29507a1dc485b04671c340eefe2f9ee1d16b81a896101` | 13,835 |
+| `scripts/metrics/compute_interval_censored_bounds.py` | `5fe903cd5b7fed3d07df7b86ea4fbea38eeb6b1780f0d6540559e1eca3cbcb38` | 11,388 |
+| `scripts/metrics/generate_cross_database_lookback_table.py` | `b28a7f1983268d2af154aece51c56b8af1bdb1097d8584f1a5df1c55d9c6bcc0` | 4,394 |
+| `scripts/figures/generate_jamia_figures.py` | `e100379a4d9289e83d11e8ada8d46f09fe3832151ffa2d80b10dd4ff99d4ca16` | 25,439 |
+| `manuscript_bmc_format.tex` | `bac50220ff7f23ec5ea366e76a352602aa56dae63b2c6d8dac5a1f8d999e5426` | 105,206 |
+| `Additional_file_1_Supplementary_Material.tex` | `f70eb6d9eeef661654d0259c72e4f4131886ee79512b5b9f0b2d29b08ebd0c44` | 128,035 |
+| `manuscript/supplementary_material.md` | `652b02a707727adfa83f3cc2e786b2ed709c018645bd9d944047b60edbccd9ed` | 94,634 |

@@ -25,9 +25,14 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-# Add repo paths
-REPO_AGY = Path("/home/alireza/Personalized-Medicine-Early-Sepsis-Prediction")
-REPO_MANUSCRIPT = Path("/home/alireza/Sepsis-Onset-Timing-Paradox")
+# Resolve repo paths via environment variables or repository hierarchy
+REPO_MANUSCRIPT = Path(os.environ.get("SEPSIS_TIMING_ROOT", Path(__file__).resolve().parents[1]))
+REPO_AGY = Path(
+    os.environ.get(
+        "SEPSIS_UPSTREAM_ROOT",
+        REPO_MANUSCRIPT.parent / "Personalized-Medicine-Early-Sepsis-Prediction",
+    )
+)
 sys.path.append(str(REPO_AGY))
 
 from src.models.d6_observation_mask import (

@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
 """compute_alert_budget_and_refractory.py
 
-Evaluates operational early warning alert budgets under a 12-hour refractory suppression policy.
-Implements the empirical burden-matched bootstrap procedure (Procedure B) with dynamic
-exposure recomputation and first-emitted-alert timing verification.
+Evaluates operational early warning alert budgets under an explicit chronological
+hourly 12-hour refractory suppression simulation (Procedure B empirical burden-matched
+bootstrap + dynamic denominators computed directly from the data).
 
-Conforms strictly to JAMIA / JAMIA Open reporting requirements:
-  - Exact column schema and typed records (zero column shifts or reversals).
-  - Explicit reporting of zero-detection replicate fractions (f_0).
-  - Exact reciprocal derivation of NNE intervals from PPV percentiles with infinite upper bounds (+inf).
-  - Explicit reporting of degenerate percentile bootstrap intervals at zero detections.
-  - Evaluation of true detections at the FIRST emitted alert window under the refractory policy.
-  - Dynamic recomputation of exposure E_b and target budget K_b in each bootstrap resample.
-  - Neutral model nomenclature (Multi-Model Stacking Ensemble).
+Compares the explicit hourly 12-hour lockout simulator against:
+  1. The legacy per-stay max-score top-K shortcut, and
+  2. Scalar-threshold-only thresholding (without deterministic tie-breaking) to expose
+     quantization inflation in tree ensembles.
 """
 from __future__ import annotations
 
+import argparse
 import logging
+import os
+import sys
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path("/home/alireza/Sepsis-Onset-Timing-Paradox")
-TABLE_DIR = PROJECT_ROOT / "reports" / "tables"
+PROJECT_ROOT = Path(os.environ.get("SEPSIS_TIMING_ROOT", Path(__file__).resolve().parents[2]))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -38,152 +39,232 @@ EVAL_MODELS = {
     "Logistic Regression (L2)": "Logistic Regression (L2)",
 }
 
-BUDGET_TARGETS = [
-    (5.0, 204, "5.0 episodes / 100 pt-days"),
-    (10.0, 407, "10.0 episodes / 100 pt-days"),
-    (20.0, 814, "20.0 episodes / 100 pt-days"),
+BUDGET_RATES = [
+    (5.0, "5.0 episodes / 100 pt-days"),
+    (10.0, "10.0 episodes / 100 pt-days"),
+    (20.0, "20.0 episodes / 100 pt-days"),
 ]
 
 
-def extract_stay_data(df: pd.DataFrame, model_col: str):
-    """Pre-extracts per-stay temporal arrays for efficient simulation of the refractory policy."""
-    stay_dict = {}
-    for sid, grp in df.groupby("ICUSTAY_ID"):
+def extract_stay_data(df: pd.DataFrame, model_col: str) -> list[dict]:
+    """Pre-extracts chronologically sorted per-stay arrays and dynamic cohort flags."""
+    stays_list = []
+    for sid, grp in df.groupby("ICUSTAY_ID", sort=False):
         grp_sorted = grp.sort_values("ABS_END_H")
-        times = grp_sorted["ABS_END_H"].values
-        scores = grp_sorted[model_col].values
-        is_sep = grp_sorted["SEPSIS_LABEL"].iloc[0] == 1
-        t_s3 = grp_sorted["T_SEPSIS3_H_ICU"].iloc[0] if is_sep else np.nan
-        t_tr = grp_sorted["T_TREATMENT_H_ICU"].iloc[0] if is_sep else np.nan
-        is_cov = int(is_sep and t_s3 <= 36.0)
-        h_i = len(times)
-        max_s = scores.max()
-        stay_dict[sid] = {
+        times = grp_sorted["ABS_END_H"].to_numpy(dtype=float)
+        scores = grp_sorted[model_col].to_numpy(dtype=float)
+        is_sep = bool(grp_sorted["SEPSIS_LABEL"].iloc[0] == 1)
+        t_s3 = float(grp_sorted["T_SEPSIS3_H_ICU"].iloc[0]) if is_sep else np.nan
+        t_tr = float(grp_sorted["T_TREATMENT_H_ICU"].iloc[0]) if is_sep else np.nan
+        is_cov = bool(is_sep and np.any((t_s3 - times > 0.0) & (t_s3 - times <= 6.0)))
+        stays_list.append({
+            "sid": sid,
             "times": times,
             "scores": scores,
-            "max_s": max_s,
+            "max_s": float(scores.max()),
             "is_sep": is_sep,
             "is_cov": is_cov,
             "t_s3": t_s3,
             "t_tr": t_tr,
-            "h_i": h_i,
-        }
-    return stay_dict
+            "h_i": float(len(times)),
+        })
+    return stays_list
+
+
+def simulate_stay_refractory_lockout(
+    times: np.ndarray,
+    scores: np.ndarray,
+    threshold: float,
+    allow_equal_at_tie: bool = True,
+    refractory_hours: float = 12.0,
+) -> tuple[int, float | None]:
+    """Simulate chronological hourly alerts with explicit refractory lockout period."""
+    last_alert_t: float | None = None
+    first_alert_t: float | None = None
+    n_episodes = 0
+    for t, s in zip(times, scores):
+        triggered = (s > threshold) or (allow_equal_at_tie and (s == threshold))
+        if not triggered:
+            continue
+        if last_alert_t is None or (t - last_alert_t >= refractory_hours):
+            n_episodes += 1
+            if first_alert_t is None:
+                first_alert_t = float(t)
+            last_alert_t = float(t)
+    return n_episodes, first_alert_t
+
+
+def _run_explicit_lockout_cohort(
+    stay_records: list[dict],
+    sample_idx_array: np.ndarray,
+    sample_max_s: np.ndarray,
+    threshold: float,
+    selected_positions: np.ndarray | None,
+    refractory_hours: float = 12.0,
+) -> tuple[int, int, int, int]:
+    """Execute explicit hourly 12h lockout loop across every active stay/hour in sample_idx_array."""
+    emitted_episodes = 0
+    tp_detections = 0
+    tp_pretr_0h = 0
+    tp_pretr_2h = 0
+
+    # Stays below threshold (or excluded at tie boundary) emit zero episodes in the hourly scan.
+    if selected_positions is not None:
+        active_positions = selected_positions
+    else:
+        active_positions = np.nonzero(sample_max_s >= threshold)[0]
+
+    for sample_pos in active_positions:
+        orig_idx = int(sample_idx_array[int(sample_pos)])
+        rec = stay_records[orig_idx]
+        n_ep, t_first = simulate_stay_refractory_lockout(
+            rec["times"],
+            rec["scores"],
+            threshold=threshold,
+            allow_equal_at_tie=True,
+            refractory_hours=refractory_hours,
+        )
+        emitted_episodes += n_ep
+        if n_ep > 0 and rec["is_sep"] and t_first is not None:
+            if 0.0 < (rec["t_s3"] - t_first) <= 6.0:
+                tp_detections += 1
+                if t_first <= rec["t_tr"]:
+                    tp_pretr_0h += 1
+                if t_first + 2.0 <= rec["t_tr"]:
+                    tp_pretr_2h += 1
+    return emitted_episodes, tp_detections, tp_pretr_0h, tp_pretr_2h
+
+
+def _compute_legacy_shortcut_point(
+    stay_records: list[dict],
+    top_k_indices: np.ndarray,
+    cutoff_tau: float,
+) -> tuple[int, int]:
+    """Reference comparison matching legacy top-K stay_max_s shortcut."""
+    tp_legacy = 0
+    for idx in top_k_indices:
+        rec = stay_records[int(idx)]
+        if not rec["is_sep"]:
+            continue
+        w_mask = rec["scores"] >= cutoff_tau
+        if np.any(w_mask):
+            t_first = float(rec["times"][w_mask][0])
+            if 0.0 < (rec["t_s3"] - t_first) <= 6.0:
+                tp_legacy += 1
+    return len(top_k_indices), tp_legacy
 
 
 def evaluate_model_at_budget(
-    stays: np.ndarray,
-    stay_dict: dict,
+    stay_records: list[dict],
     rate_target: float,
-    nominal_k: int,
     budget_label: str,
     model_name: str,
+    refractory_hours: float = 12.0,
     B: int = 1000,
     seed: int = 42,
-) -> dict:
-    n_stays = len(stays)
-    stay_max_s = np.array([stay_dict[s]["max_s"] for s in stays])
-    stay_is_sep = np.array([stay_dict[s]["is_sep"] for s in stays], dtype=bool)
-    stay_is_cov = np.array([stay_dict[s]["is_cov"] for s in stays], dtype=bool)
-    stay_hi = np.array([stay_dict[s]["h_i"] for s in stays], dtype=float)
+) -> tuple[dict, dict]:
+    n_stays = len(stay_records)
+    sids = np.array([r["sid"] for r in stay_records])
+    stay_max_s = np.array([r["max_s"] for r in stay_records], dtype=float)
+    stay_is_sep = np.array([r["is_sep"] for r in stay_records], dtype=bool)
+    stay_is_cov = np.array([r["is_cov"] for r in stay_records], dtype=bool)
+    stay_hi = np.array([r["h_i"] for r in stay_records], dtype=float)
 
-    # 1. Point estimate on held-out dataset
-    sort_order = np.lexsort((stays, -stay_max_s))
+    # Dynamic cohort counts and exposure (zero hardcoded 151, 408, 4070.83, or K)
+    total_pt_days = float(stay_hi.sum() / 24.0)
+    n_cov_total = int(stay_is_cov.sum())
+    n_sep_total = int(stay_is_sep.sum())
+    nominal_k = int(np.round(rate_target * total_pt_days / 100.0))
+
+    sort_order = np.lexsort((sids, -stay_max_s))
     top_k = sort_order[:nominal_k]
-    cutoff_tau = stay_max_s[top_k[-1]]
+    cutoff_tau = float(stay_max_s[top_k[-1]])
 
-    # Boundary ties analysis
-    tied_mask = (stay_max_s == cutoff_tau)
-    tied_total = int(tied_mask.sum())
+    # Boundary tie analysis
+    tied_total = int((stay_max_s == cutoff_tau).sum())
     strictly_above = int((stay_max_s > cutoff_tau).sum())
     selected_from_tied = nominal_k - strictly_above
 
-    tp_pt = 0
-    tp_pretr_pt = 0
-    tp_pretr_2h_pt = 0
-    for idx in top_k:
-        if not stay_is_sep[idx]:
-            continue
-        sid = stays[idx]
-        data = stay_dict[sid]
-        w_mask = data["scores"] >= cutoff_tau
-        if np.any(w_mask):
-            t_first = data["times"][w_mask][0]
-            if 0 < (data["t_s3"] - t_first) <= 6.0:
-                tp_pt += 1
-                if t_first <= data["t_tr"]:
-                    tp_pretr_pt += 1
-                if t_first + 2.0 <= data["t_tr"]:
-                    tp_pretr_2h_pt += 1
+    # 1a. Explicit hourly 12h refractory lockout simulation (deterministic tie-aware)
+    all_idx = np.arange(n_stays)
+    emitted_pt, tp_pt, tp_pretr_pt, tp_pretr_2h_pt = _run_explicit_lockout_cohort(
+        stay_records,
+        all_idx,
+        stay_max_s,
+        threshold=cutoff_tau,
+        selected_positions=top_k,
+        refractory_hours=refractory_hours,
+    )
 
-    ppv_pt = tp_pt / nominal_k * 100.0
-    sens_cov_pt = tp_pt / 151 * 100.0
-    yield_all_pt = tp_pt / 408 * 100.0
+    # 1b. Compare against legacy stay_max_s shortcut AND scalar-threshold-only (no tie break)
+    legacy_ep, legacy_tp = _compute_legacy_shortcut_point(stay_records, top_k, cutoff_tau)
+    nothr_ep, nothr_tp, _, _ = _run_explicit_lockout_cohort(
+        stay_records,
+        all_idx,
+        stay_max_s,
+        threshold=cutoff_tau,
+        selected_positions=None,
+        refractory_hours=refractory_hours,
+    )
+
+    ppv_pt = tp_pt / emitted_pt * 100.0 if emitted_pt > 0 else 0.0
+    sens_cov_pt = tp_pt / n_cov_total * 100.0 if n_cov_total > 0 else 0.0
+    yield_all_pt = tp_pt / n_sep_total * 100.0 if n_sep_total > 0 else 0.0
     nne_pt = 100.0 / ppv_pt if ppv_pt > 0 else np.nan
 
-    # 2. Patient-clustered bootstrap with exposure recomputation
+    # 2. Stay/patient-clustered bootstrap using explicit hourly lockout simulation
     np.random.seed(seed)
     ppv_boots = []
     sens_cov_boots = []
     yield_all_boots = []
     zero_cnt = 0
 
-    for b in range(B):
+    for _ in range(B):
         b_idx = np.random.choice(n_stays, size=n_stays, replace=True)
         b_max_s = stay_max_s[b_idx]
         b_hi = stay_hi[b_idx]
-        b_sids = stays[b_idx]
+        b_sids = sids[b_idx]
         b_is_sep = stay_is_sep[b_idx]
         b_is_cov = stay_is_cov[b_idx]
 
-        # Recompute exposure and target alert count
-        E_b = b_hi.sum() / 24.0
+        E_b = float(b_hi.sum() / 24.0)
         K_b = int(np.round(rate_target * E_b / 100.0))
 
-        # Secondary sort key preserves bootstrap multiplicity
         sort_b = np.lexsort((np.arange(n_stays), b_sids, -b_max_s))
         top_b = sort_b[:K_b]
-        tau_b = b_max_s[top_b[-1]]
+        tau_b = float(b_max_s[top_b[-1]])
 
-        d_b = 0
-        for pos_in_top in top_b:
-            orig_idx = b_idx[pos_in_top]
-            if not stay_is_sep[orig_idx]:
-                continue
-            sid = stays[orig_idx]
-            data = stay_dict[sid]
-            w_mask = data["scores"] >= tau_b
-            if np.any(w_mask):
-                t_first = data["times"][w_mask][0]
-                if 0 < (data["t_s3"] - t_first) <= 6.0:
-                    d_b += 1
-
+        em_b, d_b, _, _ = _run_explicit_lockout_cohort(
+            stay_records,
+            b_idx,
+            b_max_s,
+            threshold=tau_b,
+            selected_positions=top_b,
+            refractory_hours=refractory_hours,
+        )
         if d_b == 0:
             zero_cnt += 1
 
-        n_cov_b = b_is_cov.sum()
-        n_sep_b = b_is_sep.sum()
-
-        ppv_boots.append(d_b / K_b * 100.0)
-        sens_cov_boots.append(d_b / n_cov_b * 100.0 if n_cov_b > 0 else 0.0)
-        yield_all_boots.append(d_b / n_sep_b * 100.0 if n_sep_b > 0 else 0.0)
+        n_cov_b = int(b_is_cov.sum())
+        n_sep_b = int(b_is_sep.sum())
+        ppv_boots.append((d_b / em_b * 100.0) if em_b > 0 else 0.0)
+        sens_cov_boots.append((d_b / n_cov_b * 100.0) if n_cov_b > 0 else 0.0)
+        yield_all_boots.append((d_b / n_sep_b * 100.0) if n_sep_b > 0 else 0.0)
 
     f_0 = zero_cnt / B
     p_lo, p_hi = np.percentile(ppv_boots, [2.5, 97.5])
     sc_lo, sc_hi = np.percentile(sens_cov_boots, [2.5, 97.5])
     ya_lo, ya_hi = np.percentile(yield_all_boots, [2.5, 97.5])
 
-    # Reciprocal derivation of NNE intervals from PPV
     if tp_pt == 0:
-        ppv_str = f"0.00 (0.00–0.00)%*"
-        sc_str = f"0.00 (0.00–0.00)%*"
-        ya_str = f"0.00 (0.00–0.00)%*"
+        ppv_str = "0.00 (0.00–0.00)%*"
+        sc_str = "0.00 (0.00–0.00)%*"
+        ya_str = "0.00 (0.00–0.00)%*"
         nne_str = "Undefined (+inf)"
     else:
         ppv_str = f"{ppv_pt:.2f} ({p_lo:.2f}–{p_hi:.2f})%"
         sc_str = f"{sens_cov_pt:.2f} ({sc_lo:.2f}–{sc_hi:.2f})%"
         ya_str = f"{yield_all_pt:.2f} ({ya_lo:.2f}–{ya_hi:.2f})%"
-
         nne_low = 100.0 / p_hi if p_hi > 0 else np.nan
         if p_lo > 0:
             nne_high = 100.0 / p_lo
@@ -191,12 +272,12 @@ def evaluate_model_at_budget(
         else:
             nne_str = f"{nne_pt:.1f} ({nne_low:.1f}–+inf)"
 
-    return {
+    row = {
         "Prespecified Alert Budget": budget_label,
         "Model Architecture": model_name,
         "Operating Threshold (tau)": f"{cutoff_tau:.4f}",
-        "Emitted Alert Episodes": nominal_k,
-        "Emitted Rate (/100 pt-days)": f"{nominal_k / 4070.83 * 100:.2f}",
+        "Emitted Alert Episodes": emitted_pt,
+        "Emitted Rate (/100 pt-days)": f"{emitted_pt / total_pt_days * 100.0:.2f}",
         "Episode PPV % [95% CI]": ppv_str,
         "True Positive Sepsis Detections": tp_pt,
         "Pretreatment Detections (delta=0h)": tp_pretr_pt,
@@ -205,60 +286,76 @@ def evaluate_model_at_budget(
         "Overall Sepsis Detection Yield % [95% CI]": ya_str,
         "NNE per Detected Patient [95% CI]": nne_str,
         "Zero-Detection Replicate Fraction (f_0)": f"{f_0:.3f}",
-        "_tied_total": tied_total,
-        "_strictly_above": strictly_above,
-        "_selected_from_tied": selected_from_tied,
     }
+    audit = {
+        "Budget": budget_label,
+        "Model": model_name,
+        "tau": f"{cutoff_tau:.6f}",
+        "Tied_Total": tied_total,
+        "Strictly_Above": strictly_above,
+        "Selected_From_Tied": selected_from_tied,
+        "Explicit_Lockout_Ep": emitted_pt,
+        "Explicit_Lockout_TP": tp_pt,
+        "Legacy_MaxS_Ep": legacy_ep,
+        "Legacy_MaxS_TP": legacy_tp,
+        "Diff_vs_Legacy": (emitted_pt - legacy_ep) != 0 or (tp_pt - legacy_tp) != 0,
+        "ThresholdOnly_NoTieBreak_Ep": nothr_ep,
+        "ThresholdOnly_NoTieBreak_TP": nothr_tp,
+    }
+    return row, audit
 
 
 def main():
-    TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    parquet_path = PROJECT_ROOT / "reports" / "predictions" / "canonical_test_predictions_harmonized.parquet"
-    df = pd.read_parquet(parquet_path)
+    parser = argparse.ArgumentParser(description="Evaluate alert budgets under explicit 12h refractory lockout")
+    parser.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
+    parser.add_argument("--parquet-path", type=Path, default=None)
+    parser.add_argument("--out-csv", type=Path, default=None)
+    parser.add_argument("--refractory-hours", type=float, default=12.0)
+    parser.add_argument("--n-boot", type=int, default=1000)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
 
-    stays = np.array(df["ICUSTAY_ID"].unique())
-    logger.info("Loaded dataset with %d stays and %d evaluated windows.", len(stays), len(df))
+    parquet_path = args.parquet_path or (
+        args.project_root / "reports" / "predictions" / "canonical_test_predictions_harmonized.parquet"
+    )
+    out_csv = args.out_csv or (args.project_root / "reports" / "tables" / "Table3_Alert_Budget_Refractory_Workload.csv")
+
+    df = pd.read_parquet(parquet_path)
+    total_hours = float(len(df))
+    logger.info(
+        "Loaded dataset: %d stays, %d windows (%.2f patient-days), %d sepsis stays",
+        df["ICUSTAY_ID"].nunique(), len(df), total_hours / 24.0,
+        df[df["SEPSIS_LABEL"] == 1]["ICUSTAY_ID"].nunique(),
+    )
 
     all_rows = []
-    tie_reports = []
-
-    for rate_target, target_k, b_label in BUDGET_TARGETS:
-        logger.info("Evaluating alert budget: %s (target_k=%d)...", b_label, target_k)
+    audit_rows = []
+    for rate_target, b_label in BUDGET_RATES:
+        logger.info("Evaluating budget: %s ...", b_label)
         for mcol, mname in EVAL_MODELS.items():
-            stay_dict = extract_stay_data(df, mcol)
-            res = evaluate_model_at_budget(
-                stays=stays,
-                stay_dict=stay_dict,
+            stay_records = extract_stay_data(df, mcol)
+            row, audit = evaluate_model_at_budget(
+                stay_records=stay_records,
                 rate_target=rate_target,
-                nominal_k=target_k,
                 budget_label=b_label,
                 model_name=mname,
-                B=1000,
-                seed=42,
+                refractory_hours=args.refractory_hours,
+                B=args.n_boot,
+                seed=args.seed,
             )
-            tie_reports.append({
-                "Budget": b_label,
-                "Model": mname,
-                "tau": res["Operating Threshold (tau)"],
-                "Tied Total": res["_tied_total"],
-                "Strictly Above": res["_strictly_above"],
-                "Selected from Tied": res["_selected_from_tied"],
-            })
-            del res["_tied_total"], res["_strictly_above"], res["_selected_from_tied"]
-            all_rows.append(res)
+            all_rows.append(row)
+            audit_rows.append(audit)
 
     df_table3 = pd.DataFrame(all_rows)
-    t3_path = TABLE_DIR / "Table3_Alert_Budget_Refractory_Workload.csv"
-    df_table3.to_csv(t3_path, index=False)
-    logger.info("Saved Table 3 to %s", t3_path)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    df_table3.to_csv(out_csv, index=False)
+    logger.info("Saved Table 3 to %s", out_csv)
 
-    # Print summary
-    print(df_table3.to_string())
-
-    # Print tie report
-    df_ties = pd.DataFrame(tie_reports)
-    print("\n=== BOUNDARY SCORE TIE AUDIT ===")
-    print(df_ties[df_ties["Tied Total"] > 1].to_string())
+    df_audit = pd.DataFrame(audit_rows)
+    n_diff = int(df_audit["Diff_vs_Legacy"].sum())
+    logger.info("Parity check (Explicit 12h Lockout vs. Legacy stay_max_s Shortcut): %d/%d rows differ", n_diff, len(df_audit))
+    print("\n=== EXPLICIT 12H LOCKOUT VS. LEGACY & THRESHOLD-ONLY AUDIT ===")
+    print(df_audit[df_audit["Diff_vs_Legacy"] | (df_audit["Tied_Total"] > 1)].to_string(index=False))
 
 
 if __name__ == "__main__":

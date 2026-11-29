@@ -6,6 +6,7 @@ Integrates all 13 evaluated architectures from the canonical benchmark and fair 
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -13,9 +14,8 @@ from scipy.special import logit, expit
 
 logger = logging.getLogger(__name__)
 
-CANONICAL_HARMONIZED_PATH = Path(
-    "/home/alireza/Sepsis-Onset-Timing-Paradox/reports/predictions/canonical_test_predictions_harmonized.parquet"
-)
+PROJECT_ROOT = Path(os.environ.get("SEPSIS_TIMING_ROOT", Path(__file__).resolve().parents[2]))
+CANONICAL_HARMONIZED_PATH = PROJECT_ROOT / "reports" / "predictions" / "canonical_test_predictions_harmonized.parquet"
 
 # Standardized Academic Display Names for Evaluated Architectures
 MODEL_NAME_MAP = {
