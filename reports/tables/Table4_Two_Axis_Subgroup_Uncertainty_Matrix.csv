@@ -1,9 +1,17 @@
-Cohort & Timestamp Source,Sepsis Onset Category,Subgroup Denominator (N),Surveillance Covered Stays (V=1),Definitely Eligible Count,Indeterminate Count,Definitely Ineligible Count,Within-Subgroup Opportunity Bounds,Within-Covered Opportunity Bounds,Contribution to Overall Cohort Bound
-MIMIC-IV Prospective-Replay Test Cohort (eMAR Confirmed),Early Incident (<=24h),47,47 (100.0%),47,0,0,"[100.0%, 100.0%]","[100.0%, 100.0%]",47 / 408 (11.5%)
-MIMIC-IV Prospective-Replay Test Cohort (eMAR Confirmed),Intermediate Incident (24-48h),156,104 (66.7%),103,0,53,"[66.0%, 66.0%]","[99.0%, 99.0%]",103 / 408 (25.2%)
-MIMIC-IV Prospective-Replay Test Cohort (eMAR Confirmed),Late Incident (>48h),205,0 (0.0%),0,0,205,"[0.0%, 0.0%]",N/A (No covered stays),0 / 408 (0.0%)
-MIMIC-IV Prospective-Replay Test Cohort (eMAR Confirmed),All Incident Sepsis-3 Cases,408,151 (37.0%),150,0,258,"[36.8%, 36.8%]","[99.3%, 99.3%]",150 / 408 (36.8%)
-MIMIC-III Broad Incident Sepsis (Prescription Proxy),Early Incident (<=24h),2641,102 (3.9%),0,74,2567,"[0.0%, 2.8%]","[0.0%, 72.5%]","[0, 74] / 3581 ([0.00%, 2.07%])"
-MIMIC-III Broad Incident Sepsis (Prescription Proxy),Intermediate Incident (24-48h),361,235 (65.1%),1,36,324,"[0.3%, 10.2%]","[0.4%, 15.7%]","[1, 37] / 3581 ([0.03%, 1.03%])"
-MIMIC-III Broad Incident Sepsis (Prescription Proxy),Late Incident (>48h),579,0 (0.0%),0,0,579,"[0.0%, 0.0%]",N/A (No covered stays),"[0, 0] / 3581 ([0.00%, 0.00%])"
-MIMIC-III Broad Incident Sepsis (Prescription Proxy),All Incident Sepsis-3 Cases,3581,337 (9.4%),1,110,3470,"[0.03%, 3.10%]","[0.30%, 32.94%]","[1, 111] / 3581 ([0.03%, 3.10%])"
+Cohort & Timestamp Source,Sepsis Onset Category,Subgroup Denominator (N),Surveillance Covered Stays (V=1),Definitely Eligible Count,Point-Assigned Count,Indeterminate Count,Possibly Eligible Count,Definitely Ineligible Count,Within-Subgroup Opportunity Bounds,Within-Covered Opportunity Bounds,Contribution to Overall Cohort Bound
+MetaVision Prospective-Replay (Suspicion Anchor T_susp),Early Incident (<=24h),47,47 (100.0%),47,47,0,47,0,"[100.0%, 100.0%]","[100.0%, 100.0%]","[47, 47] / 408 ([11.5%, 11.5%])"
+MetaVision Prospective-Replay (Suspicion Anchor T_susp),Intermediate Incident (24-48h),156,104 (66.7%),103,103,1,104,52,"[66.0%, 66.7%]","[99.0%, 100.0%]","[103, 104] / 408 ([25.2%, 25.5%])"
+MetaVision Prospective-Replay (Suspicion Anchor T_susp),Late Incident (>48h),205,0 (0.0%),0,0,0,0,205,"[0.0%, 0.0%]",N/A (No covered stays),"[0, 0] / 408 ([0.0%, 0.0%])"
+MetaVision Prospective-Replay (Suspicion Anchor T_susp),All Incident Sepsis-3 Cases,408,151 (37.0%),150,150,1,151,257,"[36.8%, 37.0%]","[99.3%, 100.0%]","[150, 151] / 408 ([36.8%, 37.0%])"
+"MetaVision Sensitivity: Earliest Rx (Prescription Proxy T_Rx,start)",Early Incident (<=24h),47,47 (100.0%),27,27,16,43,4,"[57.4%, 91.5%]","[57.4%, 91.5%]","[27, 43] / 408 ([6.6%, 10.5%])"
+"MetaVision Sensitivity: Earliest Rx (Prescription Proxy T_Rx,start)",Intermediate Incident (24-48h),156,104 (66.7%),41,41,27,68,88,"[26.3%, 43.6%]","[39.4%, 65.4%]","[41, 68] / 408 ([10.0%, 16.7%])"
+"MetaVision Sensitivity: Earliest Rx (Prescription Proxy T_Rx,start)",Late Incident (>48h),205,0 (0.0%),0,0,0,0,205,"[0.0%, 0.0%]",N/A (No covered stays),"[0, 0] / 408 ([0.0%, 0.0%])"
+"MetaVision Sensitivity: Earliest Rx (Prescription Proxy T_Rx,start)",All Incident Sepsis-3 Cases,408,151 (37.0%),68,68,43,111,297,"[16.7%, 27.2%]","[45.0%, 73.5%]","[68, 111] / 408 ([16.7%, 27.2%])"
+"MIMIC-III Broad Incident Sepsis (Prescription Proxy T_Rx,start)",Early Incident (<=24h),2641,102 (3.9%),50,50,42,92,2549,"[1.89%, 3.48%]","[49.02%, 90.20%]","[50, 92] / 3581 ([1.40%, 2.57%])"
+"MIMIC-III Broad Incident Sepsis (Prescription Proxy T_Rx,start)",Intermediate Incident (24-48h),361,235 (65.1%),103,103,57,160,201,"[28.53%, 44.32%]","[43.83%, 68.09%]","[103, 160] / 3581 ([2.88%, 4.47%])"
+"MIMIC-III Broad Incident Sepsis (Prescription Proxy T_Rx,start)",Late Incident (>48h),579,0 (0.0%),0,0,0,0,579,"[0.00%, 0.00%]",N/A (No covered stays),"[0, 0] / 3581 ([0.00%, 0.00%])"
+"MIMIC-III Broad Incident Sepsis (Prescription Proxy T_Rx,start)",All Incident Sepsis-3 Cases,3581,337 (9.4%),153,153,99,252,3329,"[4.27%, 7.04%]","[45.40%, 74.78%]","[153, 252] / 3581 ([4.27%, 7.04%])"
+MIMIC-IV Incident Sepsis (eMAR Confirmed: 1111/1596 = 69.6%),Early Incident (<=24h),1236,34 (2.8%),20,20,0,20,1216,"[1.62%, 1.62%]","[58.82%, 58.82%]","[20, 20] / 1596 ([1.25%, 1.25%])"
+MIMIC-IV Incident Sepsis (eMAR Confirmed: 1111/1596 = 69.6%),Intermediate Incident (24-48h),164,86 (52.4%),44,44,1,45,119,"[26.83%, 27.44%]","[51.16%, 52.33%]","[44, 45] / 1596 ([2.76%, 2.82%])"
+MIMIC-IV Incident Sepsis (eMAR Confirmed: 1111/1596 = 69.6%),Late Incident (>48h),196,0 (0.0%),0,0,0,0,196,"[0.00%, 0.00%]",N/A (No covered stays),"[0, 0] / 1596 ([0.00%, 0.00%])"
+MIMIC-IV Incident Sepsis (eMAR Confirmed: 1111/1596 = 69.6%),All Incident Sepsis-3 Cases,1596,120 (7.5%),64,64,1,65,1531,"[4.01%, 4.07%]","[53.33%, 54.17%]","[64, 65] / 1596 ([4.01%, 4.07%])"

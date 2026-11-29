@@ -1,0 +1,4 @@
+Cohort_Database,Total_Sepsis_Stays,Floor_Boundary_Assigned_N,Floor_Boundary_Share_%,Median_Lead_Gap_h,IQR_Lead_Gap_h,Lead_Gap_Range_h,Subset_23_25_N,Subset_23_25_Share_%,Subset_23_25_Median_h,Subset_23_25_IQR_h
+MIMIC-III MetaVision (Primary Test),408,274,67.16,24.21,"[22.76, 24.59]","[-11.21, 24.99]",301,73.77,24.43,"[24.17, 24.68]"
+MIMIC-III Broad Historical (CareVue+MetaVision),3581,987,27.56,4.14,"[-4.47, 23.47]","[-11.97, 25.00]",987,27.56,24.35,"[24.07, 24.65]"
+MIMIC-IV Incident Sepsis (Modern Validation),1596,355,22.24,1.43,"[-1.44, 22.22]","[-11.97, 24.99]",355,22.24,24.3,"[23.80, 24.67]"

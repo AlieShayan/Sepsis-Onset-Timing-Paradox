@@ -13,6 +13,7 @@ Design Principles Applied:
 - Fully vector-compliant PDF output (Type 42 fonts embedded, 300+ DPI)
 """
 
+import os
 import sys
 import re
 import shutil
@@ -46,13 +47,17 @@ plt.rcParams.update({
     "grid.alpha": 0.45,
 })
 
-REPO_ROOT = Path("/home/alireza/Sepsis-Onset-Timing-Paradox")
+REPO_ROOT = Path(os.environ.get("SEPSIS_TIMING_ROOT", Path(__file__).resolve().parents[2]))
 TABLE_DIR = REPO_ROOT / "reports" / "tables"
 FIG_DIR = REPO_ROOT / "reports" / "figures"
 LATEX_FIG_DIR = REPO_ROOT / "manuscript" / "latex" / "figures"
-FALLBACK_DIR = Path("/home/alireza/Downloads/Review-Paper/figures_enhanced")
+EXTRA_FIG_DIRS = [
+    Path(p.strip())
+    for p in os.environ.get("SEPSIS_EXTRA_FIG_DIRS", "").split(":")
+    if p.strip()
+]
 
-for d in [FIG_DIR, LATEX_FIG_DIR, FALLBACK_DIR]:
+for d in [FIG_DIR, LATEX_FIG_DIR, *EXTRA_FIG_DIRS]:
     try:
         d.mkdir(parents=True, exist_ok=True)
     except Exception:
@@ -60,8 +65,8 @@ for d in [FIG_DIR, LATEX_FIG_DIR, FALLBACK_DIR]:
 
 
 def save_figure(fig, base_name):
-    """Save figure to reports/figures, latex figures, and fallback output dir."""
-    target_dirs = [FIG_DIR, LATEX_FIG_DIR, FALLBACK_DIR]
+    """Save figure to reports/figures, latex figures, root submission PDFs, and optional extra dirs."""
+    target_dirs = [FIG_DIR, LATEX_FIG_DIR, *EXTRA_FIG_DIRS]
     saved_paths = []
 
     for directory in target_dirs:
@@ -74,6 +79,12 @@ def save_figure(fig, base_name):
             saved_paths.append(str(png_path))
         except Exception:
             pass
+
+    # Sync root-level Figure*.pdf used when compiling manuscript_bmc_format.tex directly at REPO_ROOT
+    root_pdf = REPO_ROOT / f"{base_name}.pdf"
+    if root_pdf.exists() or os.environ.get("SEPSIS_SYNC_ROOT_FIGS", "1") == "1":
+        fig.savefig(root_pdf, bbox_inches="tight")
+        saved_paths.append(str(root_pdf))
 
     print(f"Successfully saved {base_name} to: {saved_paths}")
 
@@ -115,8 +126,8 @@ def generate_figure1():
     Panel B: Pre-treatment opportunity stacked bars with WCAG AA compliant text contrast
              and integrated horizontal legend.
     """
-    fig = plt.figure(figsize=(15.2, 6.5), dpi=300)
-    gs = fig.add_gridspec(1, 2, width_ratios=[1.22, 1.0], wspace=0.28,
+    fig = plt.figure(figsize=(15.6, 6.5), dpi=300)
+    gs = fig.add_gridspec(1, 2, width_ratios=[1.20, 1.0], wspace=0.36,
                           left=0.04, right=0.98, top=0.88, bottom=0.14)
 
     ax1 = fig.add_subplot(gs[0])
@@ -213,22 +224,47 @@ def generate_figure1():
     ax1.text(48.0, y_h, "Post-Anchor Censored",
              ha="right", va="center", fontsize=9.5, fontweight="bold", color="#475569")
 
-    # ---------------- PANEL B: BAR CHART ----------------
+    # ---------------- PANEL B: BAR CHART (loaded dynamically from Table 4) ----------------
     ax2.set_title("B   Pre-Treatment Opportunity by Anchor Definition",
                   loc="left", fontsize=12.0, fontweight="bold", pad=14, color="#0F172A")
 
-    categories = [
-        "Broad Historical\n" + r"($T_{\mathrm{Rx,start}}$)",
-        "MetaVision Earliest Rx\n" + r"($T_{\mathrm{Rx,start}}$)",
-        "MetaVision Primary\n" + r"($T_{\mathrm{susp}}$)"
+    df_t4 = pd.read_csv(TABLE_DIR / "Table4_Two_Axis_Subgroup_Uncertainty_Matrix.csv")
+    t4_all = df_t4[df_t4["Sepsis Onset Category"] == "All Incident Sepsis-3 Cases"].copy()
+
+    def _extract_t4_row(prefix: str, label: str):
+        sub = t4_all[t4_all["Cohort & Timestamp Source"].str.startswith(prefix)]
+        row = sub.iloc[0]
+        cov_n = int(str(row["Surveillance Covered Stays (V=1)"]).split()[0].replace(",", ""))
+        def_n = int(row["Definitely Eligible Count"])
+        ind_n = int(row["Indeterminate Count"])
+        inel_n = int(row["Definitely Ineligible Count"]) - (
+            int(row["Subgroup Denominator (N)"]) - cov_n
+        )
+        return {
+            "label": label,
+            "cov": cov_n,
+            "def_n": def_n,
+            "ind_n": ind_n,
+            "inel_n": inel_n,
+            "def_pct": def_n / cov_n * 100.0,
+            "ind_pct": ind_n / cov_n * 100.0,
+            "inel_pct": inel_n / cov_n * 100.0,
+        }
+
+    bar_specs = [
+        _extract_t4_row("MIMIC-IV Incident Sepsis", "MIMIC-IV\n(eMAR 69.6% + Fallback)"),
+        _extract_t4_row("MIMIC-III Broad", "Broad Historical\n" + r"($T_{\mathrm{Rx,start}}$)"),
+        _extract_t4_row("MetaVision Sensitivity", "MetaVision Earliest Rx\n" + r"($T_{\mathrm{Rx,start}}$)"),
+        _extract_t4_row("MetaVision Prospective-Replay", "MetaVision Primary\n" + r"($T_{\mathrm{susp}}$)"),
     ]
 
-    definite = [0.30, 0.0, 99.34]
-    indet = [32.64, 31.13, 0.66]
-    inelig = [67.06, 68.87, 0.0]
+    categories = [s["label"] for s in bar_specs]
+    definite = [s["def_pct"] for s in bar_specs]
+    indet = [s["ind_pct"] for s in bar_specs]
+    inelig = [s["inel_pct"] for s in bar_specs]
 
     y_pos = np.arange(len(categories))
-    bar_h = 0.48
+    bar_h = 0.54
 
     # High-contrast WCAG AA palette
     c_def = "#16A34A"   # Green
@@ -242,29 +278,36 @@ def generate_figure1():
     ax2.barh(y_pos, inelig, height=bar_h, left=np.array(definite) + np.array(indet),
              color=c_inel, edgecolor="#0F172A", lw=1.1, label=r"Ineligible ($O = 0$)")
 
-    # High-contrast in-bar text: DARK text on Slate (#94A3B8) and Amber, WHITE on Green
-    ax2.text(50, 2, "99.3% Definite (150/151)", ha="center", va="center",
-             color="white", fontweight="bold", fontsize=9.8)
-
-    ax2.text(15.5, 1, "31.1% Indet (47)", ha="center", va="center",
-             color="#0F172A", fontweight="bold", fontsize=9.2)
-    ax2.text(65.5, 1, "68.9% Ineligible (104)", ha="center", va="center",
-             color="#0F172A", fontweight="bold", fontsize=9.2)
-
-    ax2.text(16.5, 0, "32.6% Indet (110)", ha="center", va="center",
-             color="#0F172A", fontweight="bold", fontsize=9.2)
-    ax2.text(66.5, 0, "67.1% Ineligible (226)", ha="center", va="center",
-             color="#0F172A", fontweight="bold", fontsize=9.2)
+    for idx, s in enumerate(bar_specs):
+        d_pct, i_pct, n_pct = s["def_pct"], s["ind_pct"], s["inel_pct"]
+        if d_pct >= 18.0:
+            lbl = f"{d_pct:.1f}% Def ({s['def_n']}/{s['cov']})" if idx == len(bar_specs) - 1 else f"{d_pct:.1f}% Def ({s['def_n']})"
+            ax2.text(d_pct / 2.0, idx, lbl, ha="center", va="center",
+                     color="white", fontweight="bold", fontsize=8.8)
+        if i_pct >= 16.0:
+            ax2.text(d_pct + i_pct / 2.0, idx, f"{i_pct:.1f}%\nIndet ({s['ind_n']})", ha="center", va="center",
+                     color="#0F172A", fontweight="bold", fontsize=8.2)
+        elif s["ind_n"] > 0 and idx != len(bar_specs) - 1:
+            ax2.annotate(f"{i_pct:.1f}% Indet ({s['ind_n']})",
+                         xy=(d_pct + i_pct / 2.0, idx + bar_h / 2.0),
+                         xytext=(d_pct + 3.0, idx + bar_h * 0.72),
+                         arrowprops=dict(arrowstyle="-", color="#B45309", lw=0.9),
+                         fontsize=7.6, fontweight="bold", color="#92400E", ha="center", va="bottom")
+        if n_pct >= 18.0:
+            ax2.text(d_pct + i_pct + n_pct / 2.0, idx, f"{n_pct:.1f}%\nInelig ({s['inel_n']})", ha="center", va="center",
+                     color="#0F172A", fontweight="bold", fontsize=8.2)
 
     ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(categories, fontsize=10.0, fontweight="bold", color="#0F172A")
+    ax2.set_yticklabels(categories, fontsize=9.5, fontweight="bold", color="#0F172A")
     ax2.set_xlabel("Within-Covered Stays ($V = 1$) Proportion (%)", fontsize=10.5, fontweight="bold", labelpad=8)
     ax2.set_xlim(0, 100)
+    ax2.set_ylim(-0.6, len(categories) - 0.35)
     ax2.grid(axis="x", linestyle="--", alpha=0.5)
 
-    # Integrated horizontal legend below panel B
-    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3,
-               frameon=True, facecolor="#F8FAFC", edgecolor="#CBD5E1", fontsize=8.8)
+    # Integrated horizontal legend below panel B (centered slightly left to prevent right-edge clipping)
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.45, -0.16), ncol=3,
+               frameon=True, facecolor="#F8FAFC", edgecolor="#CBD5E1",
+               fontsize=8.3, columnspacing=1.0, handlelength=1.8)
 
     save_figure(fig, "Figure1_Clocks_and_Opportunity_Waterfall")
     plt.close()
@@ -292,7 +335,7 @@ def generate_figure2():
 
     model_display = {
         "BiMamba SSM (Proposed)": {
-            "label": "BiMamba SSM (Proposed)", "color": "#1D4ED8", "ls": "-", "marker": "s", "ms": 7.5,
+            "label": "BiMamba SSM", "color": "#1D4ED8", "ls": "-", "marker": "s", "ms": 7.5,
             "mfc": "#1D4ED8", "mec": "#0F172A", "mew": 1.2, "zorder": 7, "dodge": -0.32
         },
         "Tabular GBDT (LightGBM)": {
@@ -343,12 +386,6 @@ def generate_figure2():
                  arrowprops=dict(arrowstyle="->", color="#0F172A", lw=1.3),
                  fontsize=8.8, fontweight="bold", color="#0F172A", ha="center",
                  bbox=dict(boxstyle="round,pad=0.28", facecolor="#F8FAFC", edgecolor="#94A3B8", lw=0.9))
-
-    # Grounded Oracle ceiling indicator with directional arrow
-    ax1.annotate(r"Theoretical Oracle Ceiling: 36.9%  $\uparrow$ (10$\times$ empirical frontier)",
-                 xy=(20.0, 3.35), xytext=(19.8, 3.25),
-                 fontsize=8.5, fontweight="bold", color="#B91C1C", ha="right", va="center",
-                 bbox=dict(boxstyle="round,pad=0.30", facecolor="#FEF2F2", edgecolor="#FCA5A5", lw=0.9))
 
     ax1.set_xlabel("Emitted Alert Budget (episodes / 100 pt-days)", fontsize=10.5, fontweight="bold", labelpad=8)
     ax1.set_ylabel("Episode PPV (%)", fontsize=10.5, fontweight="bold", labelpad=8)
@@ -415,15 +452,12 @@ def generate_figure3():
     Optimized for 1-column journal display (88-100 mm width).
     """
     fig, ax = plt.subplots(figsize=(8.5, 5.6), dpi=300)
-    fig.subplots_adjust(left=0.11, right=0.95, top=0.88, bottom=0.18)
-
-    ax.set_title("Cumulative Population Coverage & Attrition Cascade",
-                 loc="left", fontsize=11.5, fontweight="bold", pad=16, color="#0F172A")
+    fig.subplots_adjust(left=0.11, right=0.95, top=0.95, bottom=0.18)
 
     stages = [
         "1. Total Incident\nSepsis ($N=408$)",
         "2. Protocol\nCoverage ($N=151$)",
-        "3. Anchor\nEligible ($N=150$)",
+        "3. Suspicion\nEligible ($N=150$)",
         "4. Timely Detected\nat 10 ep/100d ($N=7$)",
     ]
     values = [100.0, 37.01, 36.76, 1.72]
@@ -461,7 +495,7 @@ def generate_figure3():
     ax.plot([x2_start, x2_end], [37.01, 37.01], color="#64748B", linestyle=":", lw=1.4, zorder=2)
     ax.plot([x2_end, x2_end], [37.01, 36.76], color="#64748B", linestyle=":", lw=1.4, zorder=2)
     # Place small drop annotation high enough above the bar labels
-    ax.text((x2_start + x2_end) / 2.0, 50.0, "-0.2% (N = 1)\nPost-Rx Anchor",
+    ax.text((x2_start + x2_end) / 2.0, 50.0, "-0.2% (N = 1)\nPost-Suspicion Anchor",
             ha="center", va="center", fontsize=7.6, fontweight="bold", color="#7F1D1D",
             bbox=dict(boxstyle="round,pad=0.22", facecolor="#FEF2F2", edgecolor="#FECACA", lw=0.9, alpha=0.95),
             zorder=5)

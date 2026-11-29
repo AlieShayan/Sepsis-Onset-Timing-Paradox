@@ -12,14 +12,18 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import platform
+import subprocess
 import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import sklearn
 
-PROJECT_ROOT = Path("/home/alireza/Sepsis-Onset-Timing-Paradox")
+PROJECT_ROOT = Path(os.environ.get("SEPSIS_TIMING_ROOT", Path(__file__).resolve().parents[2]))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 MANIFEST_DIR = PROJECT_ROOT / "reports" / "manifest"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -145,8 +149,11 @@ def main():
         # Tables
         PROJECT_ROOT / "reports" / "tables" / "Table1_Cohort_Progression_Ledger.csv",
         PROJECT_ROOT / "reports" / "tables" / "Table2_Pretreatment_Sepsis_Benchmark_CI.csv",
+        PROJECT_ROOT / "reports" / "tables" / "Table2B_PreAntimicrobial_R0_Rx_Benchmark_CI.csv",
         PROJECT_ROOT / "reports" / "tables" / "Table3_Alert_Budget_Refractory_Workload.csv",
         PROJECT_ROOT / "reports" / "tables" / "Table4_Two_Axis_Subgroup_Uncertainty_Matrix.csv",
+        PROJECT_ROOT / "reports" / "tables" / "TableS1D_Cross_Database_Lookback_Floor_Summary.csv",
+        PROJECT_ROOT / "reports" / "tables" / "TableS5_Theoretical_Alert_Frontier_Simulation.csv",
         # Figures
         PROJECT_ROOT / "reports" / "figures" / "Figure1_Clocks_and_Opportunity_Waterfall.pdf",
         PROJECT_ROOT / "reports" / "figures" / "Figure1_Clocks_and_Opportunity_Waterfall.png",
@@ -154,14 +161,21 @@ def main():
         PROJECT_ROOT / "reports" / "figures" / "Figure2_Operational_Alert_Budget_Frontier.png",
         PROJECT_ROOT / "reports" / "figures" / "Figure3_Three_Stage_Decomposition.pdf",
         PROJECT_ROOT / "reports" / "figures" / "Figure3_Three_Stage_Decomposition.png",
-        # Scripts
+        # Modules & Scripts
+        PROJECT_ROOT / "src" / "data" / "antimicrobial_dictionary.py",
+        PROJECT_ROOT / "src" / "data" / "prediction_loader.py",
+        PROJECT_ROOT / "scripts" / "extract_tri_onset_labels.py",
+        PROJECT_ROOT / "scripts" / "reconcile_harmonized_antimicrobial_clocks.py",
         PROJECT_ROOT / "scripts" / "metrics" / "generate_table1_cohort_progression_ledger.py",
         PROJECT_ROOT / "scripts" / "metrics" / "compute_pretreatment_sepsis_benchmark.py",
         PROJECT_ROOT / "scripts" / "metrics" / "compute_alert_budget_and_refractory.py",
         PROJECT_ROOT / "scripts" / "metrics" / "compute_interval_censored_bounds.py",
+        PROJECT_ROOT / "scripts" / "metrics" / "generate_cross_database_lookback_table.py",
         PROJECT_ROOT / "scripts" / "figures" / "generate_jamia_figures.py",
-        # Manuscript
-        PROJECT_ROOT / "manuscript" / "draft_jamia_open_v1.md",
+        # Manuscript Sources
+        PROJECT_ROOT / "manuscript_bmc_format.tex",
+        PROJECT_ROOT / "Additional_file_1_Supplementary_Material.tex",
+        PROJECT_ROOT / "manuscript" / "supplementary_material.md",
     ]
 
     checksums = {}
@@ -178,10 +192,17 @@ def main():
     # 3. Predicate verification
     pred_verification = verify_tie_aware_predicate(df)
 
+    try:
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT_ROOT, text=True
+        ).strip()
+    except Exception:
+        git_commit = "unknown"
+
     manifest_data = {
-        "manifest_version": "1.0.0-freeze",
+        "manifest_version": "2.0.0-reproducibility-audit",
         "timestamp_utc": pd.Timestamp.now(tz="UTC").isoformat(),
-        "git_commit": "73e7241",
+        "git_commit": git_commit,
         "environment": {
             "os": platform.platform(),
             "python": platform.python_version(),
@@ -190,12 +211,15 @@ def main():
             "scikit_learn": sklearn.__version__,
         },
         "study_parameters": {
-            "cohort": "MIMIC-IV v2.2 first adult ICU stays with LOS >= 30h",
+            "cohort": (
+                "MIMIC-III v1.4 MetaVision prospective-replay test cohort (N=8,254; LOS >= 4h excl. CSRU; CareVue dev) "
+                "+ Broad MIMIC-III (N=3,581) & MIMIC-IV v3.1 (N=1,596) replication"
+            ),
             "test_stays_N": 8254,
             "evaluated_windows_total": 97700,
             "surveillance_interval": "ICU hours [19, 30] (12 scheduled hourly bins [t-1, t])",
             "lookback_horizon_H": "6.0 hours before Sepsis-3 clinical onset",
-            "refractory_suppression_period": "12 hours (at most 1 emitted alert episode per patient in window)",
+            "refractory_suppression_period": "12 hours (explicit chronological hourly lockout; at most 1 emitted alert episode per stay in window)",
             "bootstrap_replicates_B": 1000,
             "bootstrap_seed": 42,
             "quantile_convention": "percentile (2.5%, 97.5%) with exact reciprocal derivation for NNE",

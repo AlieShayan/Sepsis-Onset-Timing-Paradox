@@ -1,0 +1,621 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\doublespacing
+\usepackage{amsmath}
+\usepackage{newtxtext,newtxmath}
+\usepackage{lineno}
+\linenumbers
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{makecell}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{cite}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{\Large When Does Sepsis Prediction Precede Treatment?\\ Retrospective Onset Mechanics, EHR Timelines, and Bedside Alert Workload in ICU Benchmarks}}
+
+\author{
+    \textbf{Alireza Shayan}$^{1}$, \quad \textbf{Somayeh Afrasiabi}$^{1,*}$ \\[0.4em]
+    \parbox{0.95\textwidth}{\centering\small
+        $^{1}$Department of Computer Science and Engineering \& IT,\\
+        School of Electrical and Computer Engineering, Shiraz University, Shiraz, Iran \\[0.25em]
+        \textbf{Author Emails:} AS (\texttt{Ali404@hafez.shirazu.ac.ir}, \texttt{alirshayan@gmail.com}) \\
+        $^{*}$Corresponding Author: Somayeh Afrasiabi, PhD (\texttt{afrasiabi@shirazu.ac.ir}) \\[0.25em]
+        \textbf{Article Type:} Research Article
+    }
+}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent\textbf{Background:} Machine learning sepsis early-warning systems frequently report high retrospective discrimination (AUROC 0.80--0.88), yet clinical deployments encounter severe alarm fatigue and late alerts. We deconstructed consensus phenotyping mechanics and benchmarked continuous surveillance models under bedside workload ceilings to explain this divergence.
+
+\vspace{0.4em}
+\noindent\textbf{Methods:} Across MIMIC-III CareVue development (2001--2008) and MetaVision prospective replay (2008--2012; 8,254 stays; 97,700 hourly windows; prevalence 0.694\%), we evaluated eight architectures during mid-stay surveillance (hours 19--30). We formalized a four-stage cascade ($S \to V \to O \to D$: sepsis, coverage, opportunity, detection), derived 24-hour lookback flooring mechanics, audited 24-class antimicrobial timestamps, replicated boundary clustering in MIMIC-IV v3.1 ($N=1,596$; 69.61\% eMAR-confirmed with tracked fallbacks), and simulated burden-matched alert frontiers via explicit hourly 12-hour refractory lockout at budgets of 5, 10, and 20 episodes/100 patient-days.
+
+\vspace{0.4em}
+\noindent\textbf{Results:} Among 408 incident sepsis stays, 257 (63.0\%) developed onset after hour 36 ($V=0$). Of 151 covered stays ($V=1$), 100 (66.2\%) clustered at the 24-hour lookback floor, forcing pre-suspicion eligibility (150/151, 99.3\%); 22.24\% of MIMIC-IV stays (355/1,596) similarly clustered within $[23, 25]\mathrm{h}$. Filtered 24-class prescriptions ($T_{\mathrm{Rx,start}}$) yielded definite pre-treatment eligibility in 68/151 covered stays (45.0\%; cohort bounds $[68, 111]/408 = [16.7\%, 27.2\%]$, 43 indeterminate) and $[64, 65]/1,596$ ($[4.01\%, 4.07\%]$) in MIMIC-IV. In the uniform pre-antimicrobial risk set ($\mathcal{R}_0^{\mathrm{Rx}}$: 4,548 stays, 68 covered sepsis stays, 279 positive windows), deep sequence models lost their advantage over Random Forest (BiMamba SSM AUROC 0.6158, Mask-Aware Transformer 0.5574 vs.\ Random Forest 0.6308; AUPRC $0.62\%\text{--}1.07\%$). At 10 episodes/100 patient-days, BiMamba SSM and LightGBM each detected 7 patients (covered sensitivity 4.64\%, episode PPV 1.72\%, NNE 58.1, population yield 1.72\% [7/408]), while pre-treated controls consumed 52.3\%--59.7\% of alerts. Idealized modeling ($\text{AUROC} = 0.85$) achieved only 10.81\% sensitivity and 18.00\% PPV (82.00\% false alarms).
+
+\vspace{0.4em}
+\noindent\textbf{Conclusions:} Estimated early-warning lead time and yield are governed largely by lookback flooring, timestamp coarsening, and unconstrained alert rates. Evaluations should report cascade coverage and performance under simulated bedside workload ceilings.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Sepsis; Clinical Decision Support Systems; Machine Learning; Electronic Health Records; Intensive Care Units; Alert Fatigue; State-Space Models; Temporal Phenotyping.
+
+\section{Background}
+\subsection{Clinical Urgency and the Promise of Early Warning}
+Sepsis remains a primary cause of critical illness, inpatient mortality, and healthcare expenditure worldwide, accounting for nearly 20\% of all global deaths~\cite{rudd2020global,singer2016sepsis,seymour2016assessment}. In intensive care units (ICUs), clinical management urgency depends critically on disease presentation: Surviving Sepsis Campaign (SSC) international guidelines recommend immediate administration of broad-spectrum antimicrobials (ideally within one hour of recognition) for patients presenting with septic shock or high suspicion of sepsis, alongside rapid fluid resuscitation and diagnostic pathogen identification~\cite{evans2021surviving,kumar2006duration}. Because each hour of delayed antimicrobial therapy in septic shock has historically been associated with a measurable decrease in hospital survival~\cite{kumar2006duration}, substantial clinical and informatics research has focused on developing machine learning (ML) early warning systems to identify physiological deterioration hours before overt clinical recognition occurs~\cite{moor2021early,moor2023predicting,wang2025methodological}.
+
+Over the past decade, dozens of retrospective investigations utilizing electronic health record (EHR) datasets have reported impressive discriminative performance for artificial intelligence (AI) models, frequently achieving area under the receiver operating characteristic curve (AUROC) values between 0.80 and 0.88 ahead of consensus sepsis onset~\cite{moor2021early,cohen2024subtle,reyna2020early}. These models incorporate diverse architectures, ranging from traditional gradient-boosted decision trees to deep recurrent neural networks, temporal convolutional networks, clinical transformers, and modern selective state-space models~\cite{gu2023mamba,gu2022efficiently,shayan2025enhanced}. 
+
+\subsection{The Reality of Clinical Implementation and Alarm Fatigue}
+Despite these optimistic retrospective discrimination metrics, translational efforts to deploy sepsis early warning systems at the hospital bedside have encountered substantial clinical friction, conflicting efficacy signals, and significant provider dissatisfaction~\cite{wong2021external,adams2022prospective,henry2022factors}. Independent external validation of the widely deployed proprietary Epic Sepsis Model demonstrated poor discriminative performance (AUROC 0.63) and low positive predictive value (PPV $\approx 12\%$), generating pervasive false alarms that contributed to clinician desensitization and alert dismissal~\cite{wong2021external}. Prospective non-randomized evaluations of targeted early warning systems such as TREWS have demonstrated improved clinical outcomes when alerts were confirmed promptly by bedside providers~\cite{adams2022prospective,henry2022factors}; however, clinician response rates varied widely, and observational analyses cannot rule out confounding by indication or clinician behavior~\cite{adams2022prospective}.
+
+A central barrier to successful bedside deployment is the pervasive challenge of \textit{alarm fatigue}~\cite{drew2014insights,ancker2017effects,paine2016systematic}. ICU nurses and physicians already face overwhelming sensory environments, encountering between 150 and 350 physiologic monitor alarms per bed per day, of which 85\% to 99\% do not require immediate clinical intervention~\cite{drew2014insights,paine2016systematic}. When clinical decision support systems (CDSS) superimpose frequent, non-actionable algorithmic alerts onto this high-burden environment, providers experience cognitive overload, resulting in intentional silencing, delayed response times, and alert override rates exceeding 90\%~\cite{ancker2017effects}. Consequently, health system leadership increasingly mandates explicit \textit{workload budgets} or \textit{alert ceilings} (e.g., restricting early-warning alerts to no more than 5 to 20 alert episodes per 100 patient-days) to ensure that decision support remains manageable and clinically actionable~\cite{vandervegt2026novel,do2026continuous}.
+
+\subsection{The Divergence in Pre-Intervention Literature}
+Recent high-profile investigations evaluating whether sepsis prediction models provide actionable advance warning before clinical intervention have reported starkly conflicting findings:
+\begin{enumerate}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item Kamran et al.~\cite{kamran2024evaluation} evaluated the Epic Sepsis Model at a single academic medical center (University of Michigan) and reported a severe decline in discriminative ability (AUROC falling from 0.62 to 0.47) when predictions generated after clinical treatment initiation or provider suspicion markers were excluded, concluding that sepsis models largely detect care processes rather than physiological deterioration.
+    \item Conversely, Dutta et al.~\cite{dutta2026performance} evaluated the Epic Sepsis Model (ESM v2) across nine community and academic hospitals under diverse operational sepsis definitions; while discriminative capacity was preserved across consensus definition onsets (AUROC 0.85--0.94), it dropped to 0.75 when restricted to predictions preceding the first lactate order, and real-world PPV remained modest (5.9\% to 11.4\%) with short median lead times (1.4 to 4.5 hours), illustrating how high retrospective discrimination can coexist with low bedside positive predictive value.
+    \item Do et al.~\cite{do2026continuous} demonstrated that continuous surveillance evaluation strategies, alert silencing durations, and encounter-level versus prediction-level evaluation units fundamentally alter measured workload, sensitivity, and clinical utility.
+    \item Weissman et al.~\cite{weissman2024sepsis} conducted clinician vignette surveys demonstrating that algorithmic Sepsis-3 labels systematically diverge from the timestamps at which experienced critical care physicians recommend initiating antimicrobial therapy.
+    \item Goodwin et al.~\cite{goodwin2022timing} and Schamoni et al.~\cite{schamoni2019leveraging} emphasized that clinical databases carry inherent recording latency, clock drift, and temporal coarsening, and that circularity between clinical suspicion markers and disease definitions must be mathematically uncoupled. These discrepancies highlight the broader methodological framework of label leakage and temporal misalignment in clinical machine learning~\cite{davis2024framework}.
+\end{enumerate}
+
+\subsection{Deconstructing the Benchmark Substrate: Study Objective}
+This striking literature divergence reveals that reported early warning does not reflect a uniform physical reality, but depends intimately on how onset labels, clinical-process anchors, surveillance monitoring protocols, and evaluation units are constructed. Crucially, auditing why these estimates diverge requires examining the open, schema-documented computational substrate on which consensus phenotyping rules (e.g., Sepsis-3 operationalizations) and machine learning early-warning pipelines are standardly reproduced~\cite{johnson2016mimiciii,johnson2018mimiccode,cohen2024subtle,reyna2020early}. 
+
+Rather than proposing another predictive architecture in isolation, this study conducts an operational evaluation audit and benchmark deconstruction. We examine the MIMIC-III database~\cite{johnson2016mimiciii} across an inter-era EHR vendor transition from CareVue (2001--2008 development) to MetaVision (2008--2012 prospective-replay audit), augmented by cross-database replication in modern MIMIC-IV~\cite{johnson2023mimiciv}. We formalize an operational evaluation audit framework across four distinct cascade stages ($S \to V \to O \to D$):
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Incident Target Sepsis ($S$):} Study-defined operational Sepsis-3 onset ($S=1$).
+    \item \textbf{Surveillance Protocol Coverage ($V$):} Scheduled monitoring intervals, demonstrating that 63.0\% of sepsis episodes develop onset after surveillance terminates ($V=0$).
+    \item \textbf{Clinical-Process Anchors ($O$):} Evaluability relative to clinical suspicion ($T_{\mathrm{susp}}$) versus filtered 24-class antimicrobial prescription proxies ($T_{\mathrm{Rx,start}}$), showing that near-universal pre-suspicion opportunity ($150/151$, 99.3\%) is an analytical consequence of discrete 24-hour lookback flooring in first-bin assigned cases ($100/151$, 66.2\%), whereas definite pre-antimicrobial opportunity narrows to $68/151$ (45.0\%; cohort interval $[68, 111]/408 = [16.7\%, 27.2\%]$).
+    \item \textbf{Emitted-Alert Workload Constraints ($D$):} Operational alert budgets (5, 10, and 20 episodes per 100 patient-days) under explicit hourly 12-hour refractory lockout simulation, demonstrating how low hourly prevalence ($\pi = 0.694\%$) and bedside alert ceilings constrain detection yield (observed population detection yield of 1.72\% [7/408] at 10 episodes per 100 patient-days, and 3.68\% [15/408] at 20 episodes per 100 patient-days).
+\end{itemize}
+
+\section{Methods}
+\subsection{Study Design and Cohort Derivation}
+We structured model development and evaluation as an inter-era EHR vendor-transition audit within the open-access MIMIC-III database (v1.4)~\cite{johnson2016mimiciii}. Candidate ICU stays from the earlier CareVue documentation era (2001--2008; $N=12,964$ stays; $10,371$ train, $2,593$ validation; $1,687$ incident sepsis cases) supported upstream model training, hyperparameter optimization, and calibration. Prospective-replay auditing was executed exclusively on the subsequent MetaVision documentation era (2008--2012; $N=8,254$ analyzed first adult ICU stays; $9,732$ candidates; $1,886$ sepsis stays), isolating prospective temporal generalization across documentation systems and timestamp recording transitions within a single tertiary medical center (Beth Israel Deaconess Medical Center, Boston, MA). 
+
+Inclusion criteria required adult patients ($\ge 18$ years of age) admitted to medical, surgical, trauma, or coronary intensive care units with a total ICU length of stay ($\text{LOS}$) of at least 4 hours ($\text{LOS} \ge 4\mathrm{h}$) to ensure baseline physiological charting. Patients admitted to the Cardiac Surgery Recovery Unit (CSRU) were explicitly excluded (\texttt{EXCLUDED\_CARE\_UNITS = \{'CSRU'\}}) to prevent confounding from routine postoperative cardiopulmonary bypass and transient non-infectious systemic inflammation. In benchmark protocol evaluation, surveillance was structured across up to 12 scheduled hourly decision bins $[t-1, t]$ indexed to the second-day ICU surveillance window $t \in \{19, 20, \dots, 30\}\mathrm{h}$ post-admission (each observing a causal 20-hour retrospective feature lookback $[t-20\mathrm{h}, t)$ spanning pre-ICU and in-ICU charting), targeting early sepsis warning within a 6-hour anticipation horizon ($0 < T_{\text{S3}} - t \le 6\mathrm{h}$, corresponding to onset hours $T_{\text{S3}} \in [20, 36]\mathrm{h}$). For non-sepsis controls ($N=7,846$), the upstream benchmark window generator retained all eligible stays ($\text{LOS} \ge 4\mathrm{h}$) and allocated evaluation bins according to available ICU stay duration capped at 12 bins ($\min(12, \lfloor\text{LOS}\rfloor)$): 7,666 control stays (97.7\%; median ICU LOS 1.62 days, IQR [1.02--2.73] days, all $\ge 12.06\mathrm{h}$) were allocated all 12 surveillance bins ($91,992$ windows; with observations forward-filled when $\text{LOS} < 30\mathrm{h}$), whereas exactly 180 control stays (2.3\%; $\text{LOS} \in [4.0\mathrm{h}, 11.96\mathrm{h}]$) were capped at $\lfloor\text{LOS}\rfloor$ bins, contributing 4 to 11 evaluated windows ($1,435$ observed windows) and accounting for all 725 unobserved control windows ($7,846 \times 12 - 725 = 93,427$). Patients with community-onset sepsis ($T_{\text{S3}} \le 0\mathrm{h}$, present on admission) or developing sepsis prior to the surveillance window ($0 < T_{\text{S3}} \le 19\mathrm{h}$, $N=1,478$) were excluded, yielding the 8,254 test stays ($408$ incident sepsis stays, $7,846$ control stays; Table~\ref{tab:table1} [see Additional file 1 for extended cohort derivations and Additional file 2 for the complete Cohort Progression Ledger]). Active surveillance ceased upon Sepsis-3 onset ($N=110$ stays with onset prior to hour 30 right-censoring 623 windows, yielding $408 \times 12 - 623 = 4,273$ sepsis windows and $93,427 + 4,273 = 97,700$ total evaluated windows). In sensitivity analysis restricting controls to patients physically hospitalized through the entire 30-hour surveillance period ($\text{LOS} \ge 30\mathrm{h}$; $N=5,231$ stays, $62,149$ windows), all core audit conclusions---including model ranking, lookback floor artifacts, pre-antimicrobial censoring degradation, and alert-budget PPV constraints---remained consistent (Supplementary Section S1.1 [see Additional file 1]). 
+
+Beyond the primary MetaVision evaluation cohort, historical sensitivity analyses evaluated $N=3,581$ incident sepsis stays partitioned into CareVue-only ($1,687$), MetaVision-only ($1,886$), and transitional stays bridging both database systems ($8$), where $1,687 + 1,886 + 8 = 3,581$ stays form a mutually exclusive, exhaustive partition. Furthermore, cross-database replication was conducted on the modern MIMIC-IV database (v3.1)~\cite{johnson2023mimiciv}, evaluating $N=1,596$ incident sepsis stays prioritized by electronic medication administration records from \path{hosp/emar.csv.gz} paired with deduplicated \path{emar_detail.csv.gz} (confirming 69.61\% [$1,111/1,596$] via \texttt{emar.\allowbreak charttime}), with explicitly tracked fallback to \texttt{prescriptions.\allowbreak csv.gz} (21.93\%, $350/1,596$) and $T_{\mathrm{susp}}$ (8.46\%, $135/1,596$; Table S1D and Supplementary Section S1.7). Reporting adheres to the TRIPOD+AI (Transparent Reporting of a multivariable prediction model for Individual Prognosis Or Diagnosis) and STROBE guidelines~\cite{collins2024tripod,vonelm2007strobe}.
+
+\subsection{Surveillance Protocol Specification}
+Surveillance was evaluated under a prespecified sequential ICU surveillance protocol evaluated across up to 12 scheduled hourly decision bins $[t-1, t]$ indexed to $t \in \{19, 20, \dots, 30\}\mathrm{h}$ post-admission (second-day ICU surveillance window $[19, 30]\mathrm{h}$; yielding 97,700 evaluated patient-hours across 4,070.8 patient-days of surveillance volume). This monitoring schedule was designed to examine prospective early warning for hospital-acquired ICU deterioration following initial resuscitation and admission stabilization (targeting sepsis onset across hours 20--36 within a 6-hour anticipation horizon, $0 < T_{\text{S3}} - t \le 6\mathrm{h}$). In accordance with benchmark rules, surveillance ceased upon confirmed Sepsis-3 onset ($N=110$ stays with onset prior to hour 30, right-censoring 623 windows), while control evaluation volume was determined by the benchmark generator formula $\min(12, \lfloor\text{LOS}\rfloor)$, right-censoring 725 windows across 180 control stays with total ICU $\text{LOS} < 12\mathrm{h}$. Cohort derivations, exclusions, and detailed executable definitions are provided in Supplementary Section S1.1 [see Additional file 1].
+
+\subsection{Outcome Definition and Operational Clocks}
+Sepsis was operationalized according to consensus Sepsis-3 principles~\cite{singer2016sepsis,seymour2016assessment}: an acute increase in total Sequential Organ Failure Assessment (SOFA) score $\ge 2$ points over baseline associated with suspected infection. Following widely adopted hourly ICU benchmark implementations derived from Sepsis-3 (adapting concepts from Seymour et al.~\cite{seymour2016assessment} and the MIMIC Code Repository~\cite{johnson2018mimiccode}), baseline SOFA ($\text{SOFA}_{\text{base}}$) was operationalized in benchmark extraction scripts as the minimum total SOFA observed across the 24-hour candidate interval $[T_{\mathrm{susp}} - 24\mathrm{h}, T_{\mathrm{susp}}]$ preceding the selected infection-suspicion anchor (assumed 0 if unmeasured). Sepsis-3 onset ($T_{\text{S3}}$) was identified when total SOFA increased by $\ge 2$ points above $\text{SOFA}_{\text{base}}$ within the operational search window $[T_{\mathrm{susp}} - 24\mathrm{h}, T_{\mathrm{susp}} + 12\mathrm{h}]$ relative to suspected infection (defined as blood culture specimen collection paired with systemic antimicrobial prescription orders; Supplementary Section S1.5 [see Additional file 1]). We explicitly distinguish this hourly benchmark implementation from both the original consensus derivation by Seymour et al.~\cite{seymour2016assessment} (which evaluated $[-48\mathrm{h}, +24\mathrm{h}]$ windows) and the official MIT-LCP repository script (\texttt{sepsis3.sql})~\cite{johnson2018mimiccode} (which assesses rolling 24-hour SOFA increases of $\ge 2$ relative to an assumed zero baseline). 
+
+Crucially, because $\text{SOFA}_{\text{base}}$ is determined retrospectively across this lookback window, when organ dysfunction subsequently improves, the candidate window minimum can temporally succeed the first bin meeting $\Delta\text{SOFA} \ge 2$; this identifies qualifying onset relative to a retrospective search-window minimum rather than an observed physiological deterioration from an antecedent pre-ICU baseline (Supplementary Section S1.9 [see Additional file 1]).
+
+In the MIMIC-III database, antimicrobial timing derives from recorded prescription scheduling dates (\texttt{prescriptions.\allowbreak startdate}), which represent medication order records rather than electronically verified bedside administration timestamps. While MetaVision records minute-resolved intravenous infusions in \texttt{inputevents\_mv}, we intentionally audit the date-coarsened \texttt{prescriptions} table without constructing an ad-hoc composite anchor: order records reflect standard benchmark practice, preserve compatibility with CareVue cohorts, capture oral and ward orders omitted from continuous infusion tables, and isolate the specific timestamp uncertainty intrinsic to retrospective order records.
+
+To resolve temporal precision and event ambiguity without conflating orders, intended start dates, and physical administrations, we track six operational milestones (with ICU admission as the reference origin $t=0$, followed by five operational event clocks; Figure~\ref{fig:clocks}):
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item $T_{\text{admit}, i}$: ICU admission timestamp ($t=0$, reference origin).
+    \item $T_{\mathrm{Rx,start}, i}$ (also denoted $T_{\mathrm{Rx,antimicrobial}, i}$ in risk-set censoring and alert-occupancy analyses): Earliest documented 24-class systemic antimicrobial order start date (\texttt{prescriptions.\allowbreak startdate}, calendar date coarsened to midnight 00:00:00, excluding \texttt{DRUG\_\allowbreak TYPE == "ADDITIVE"} and topical, ophthalmic, otic, inhaled, or flush formulations per Supplementary Section S1.5). Because \texttt{prescriptions.startdate} in MIMIC-III records inpatient pharmacy orders where scheduled start times default to midnight (00:00:00), orders placed on admission day or transferred from the Emergency Department receive a midnight timestamp preceding or falling early in ICU stay: across the 408 MetaVision incident sepsis stays, 383 (93.87\%) matched a 24-class systemic antimicrobial order in \texttt{prescriptions} (median $+5.46\mathrm{h}$, IQR $[-5.51, +64.54]\mathrm{h}$ relative to ICU admission; overall median $+8.70\mathrm{h}$, IQR $[-4.44, +69.16]\mathrm{h}$ when falling back to $T_{\mathrm{susp}}$ in the remaining 25 [6.13\%] stays), with 221/408 stays (54.17\%) initiating systemic antimicrobials prior to surveillance hour 19 ($T_{\mathrm{Rx,start}} \le 19\mathrm{h}$). In non-sepsis controls ($N=7,846$), 45.45\% ($3,566/7,846$) had zero filtered systemic antimicrobial orders within $[\mathrm{INTIME}-24\mathrm{h}, \dots)$ (43.60\% across full hospitalization \texttt{HADM\_ID}), distinctly lower than the 69.79\% ($5,476/7,846$) lacking a Sepsis-3 blood-culture/antibiotic suspicion pair ($T_{\mathrm{susp}} = \text{NaN}$; Table S1B and Table S1C [see Additional file 1]).
+    \item $T_{\mathrm{abx,pair}, i}$: Systemic antimicrobial order date participating in the qualifying infection-suspicion pair with blood culture ($[-24\mathrm{h}, +72\mathrm{h}]$ window per Seymour et al.~\cite{seymour2016assessment}).
+    \item $T_{\mathrm{culture,pair}, i}$: Blood culture collection timestamp (\texttt{microbiologyevents.\allowbreak charttime}, minute precision).
+    \item $T_{\mathrm{susp}, i}$: Operational infection-suspicion anchor, implemented in benchmark codebases following Seymour et al.~\cite{seymour2016assessment} as $\min(T_{\mathrm{abx,pair}}, T_{\mathrm{culture,pair}})$.
+    \item $T_{\text{S3}, i}$: Operationally assigned Sepsis-3 onset timestamp.
+\end{itemize}
+
+\subsection{Formal Derivation of the Lookback Floor Artifact}
+When blood culture collection precedes antimicrobial prescription ($T_{\mathrm{culture,pair}} < T_{\mathrm{abx,pair}}$), the suspicion anchor is determined by culture charttime: $T_{\mathrm{susp}} = T_{\mathrm{culture,pair}} \ne T_{\mathrm{abx,pair}}$. Let $h = 1\text{ hour}$ and define the dimensionless lookback coordinate relative to ICU admission:
+\begin{equation}
+x_i = \frac{T_{\mathrm{susp}, i} - 24\mathrm{h} - T_{\text{admit}, i}}{h}
+\end{equation}
+The discrete search window evaluates hourly bins relative to admission, starting at integer index $\texttt{baseline\_start\_h}_i = \lfloor x_i \rfloor$ and ending at $\texttt{window\_end\_h}_i = \lfloor(T_{\mathrm{susp}, i} + 12\mathrm{h} - T_{\text{admit}, i})/h\rfloor$. When $\operatorname{frac}(x_i) > 0$, discrete flooring places $\lfloor x_i \rfloor$ up to $<1\mathrm{h}$ earlier than the continuous boundary $T_{\mathrm{susp}} - 24\mathrm{h}$. Because the upper boundary bin is floored, evaluated hours never exceed $T_{\mathrm{susp}} + 12\mathrm{h}$, guaranteeing $T_{\mathrm{susp}, i} - T_{\text{S3}, i} \ge -12.0\mathrm{h}$ (empirical minimum: $-11.2\mathrm{h}$). 
+
+For episodes where qualifying organ dysfunction ($\operatorname{SOFA} - \operatorname{SOFA}_{\mathrm{base}} \ge 2$) is first identified at the earliest search bin ($N=274/408$, 67.2\% of all incident sepsis; and $100/151$, 66.2\% of surveillance-covered stays)---occurring when organ dysfunction relative to the lookback minimum $\operatorname{SOFA}_{\mathrm{base}}$ is already established at the earliest evaluated bin---onset is assigned as $T_{\text{S3}, i} = T_{\text{admit}, i} + h\lfloor x_i \rfloor$, yielding the operational lead gap:
+\begin{equation}
+G_i = T_{\mathrm{susp}, i} - T_{\text{S3}, i} = 24\mathrm{h} + h\,\operatorname{frac}(x_i)
+\end{equation}
+Because $0 \le \operatorname{frac}(x_i) < 1$ (dimensionless), first-bin-assigned episodes strictly satisfy:
+\begin{equation}
+24\mathrm{h} \le G_i < 25\mathrm{h}
+\end{equation}
+with an analytical supremum of $25\mathrm{h}$ (empirical maximum $24.99\mathrm{h}$). In these first-bin episodes ($100/151$, 66.2\% of surveillance-covered stays), pre-suspicion opportunity ($t < T_{\mathrm{susp}}$) is algebraically guaranteed for any decision time evaluated prior to onset ($t < T_{\text{S3}} \approx T_{\mathrm{susp}} - 24\mathrm{h}$), and a 2-hour pre-suspicion buffer is trivially satisfied (100/100 eligible under both $\delta=0\mathrm{h}$ and $\delta=2\mathrm{h}$). 
+
+For the remaining 51 non-first-bin covered stays (33.8\%), the median lead gap was $19.3\mathrm{h}$ (interquartile range [IQR]: $7.1\text{--}22.0\mathrm{h}$; 45 of 51 exhibiting $T_{\mathrm{susp}} > T_{\text{S3}}$). Because evaluated early-warning decisions occur up to $6\mathrm{h}$ prior to onset ($t < T_{\text{S3}}$), pre-suspicion opportunity holds for 50 of the 51 non-first-bin stays under $\delta=0\mathrm{h}$ and 49 of 51 under $\delta=2\mathrm{h}$. Across all 151 covered stays, pre-suspicion eligibility is thus $100 + 50 = 150$, corresponding to $150/151$ (99.3\%) under $\delta=0\mathrm{h}$ and $100 + 49 = 149$, corresponding to $149/151$ (98.7\%) under $\delta=2\mathrm{h}$. Thus, high pre-suspicion opportunity largely reflects this discrete retrospective lookback convention rather than independent empirical evidence of unprompted biological lead time.
+
+\subsection{Operational Cascade Formalization and Pre-Treatment Risk Sets}
+The four stages of the operational evaluation cascade ($S \to V \to O \to D$) are formalized via stay-level binary indicators relative to a clinical reference clock $C_i$ (evaluating either clinical infection suspicion $C_i = T_{\mathrm{susp}, i}$ or filtered systemic antimicrobial initiation $C_i = T_{\mathrm{Rx,start}, i}$, with $C_i = \infty$ if unprescribed/unpaired) and a pre-action buffer $\delta \ge 0$:
+\begin{align}
+S_i &= \mathbf{1} \{ T_{\text{S3}, i} < \infty \} \\
+V_i &= \mathbf{1} \{ \exists t \in \mathcal{T}_i : Y_i(t; 6\mathrm{h}) = 1 \} \\
+O_i(\delta) &= \mathbf{1} \{ \exists t \in \mathcal{T}_i : Y_i(t; 6\mathrm{h}) = 1 \land t + \delta \le C_i \} \\
+D_i(K, \delta) &= \mathbf{1} \{ i \in \mathcal{S}_{\text{alerted}}(K) \land Y_i(t_{\mathrm{first}, i}; 6\mathrm{h}) = 1 \land t_{\mathrm{first}, i} + \delta \le C_i \}
+\end{align}
+where $\mathcal{T}_i$ denotes the set of evaluated hourly bins, $Y_i(t; 6\mathrm{h}) = \mathbf{1}\{ 0 < T_{\text{S3}, i} - t \le 6\mathrm{h} \}$ is the binary prediction target within a 6-hour horizon, and $\mathcal{S}_{\text{alerted}}(K)$ denotes the set of stays receiving an alert under budget ceiling $K$.
+
+To isolate clock-dependent selection effects across decision windows, we evaluated two complementary censoring risk sets:
+\begin{equation}
+\mathcal{R}_\delta(C) = \bigl\{ (i, t) \in \mathcal{R} : t + \delta \le C_i \bigr\}
+\end{equation}
+First, under uniform suspicion-pair censoring ($\mathcal{R}_0, \mathcal{R}_2$; $C_i = T_{\mathrm{susp}, i} = \min(T_{\mathrm{culture,pair}, i}, T_{\mathrm{abx,pair}, i})$ populated uniformly across sepsis stays [determined by $T_{\mathrm{abx,pair}}$ in 399 stays and culture charttime in 9 stays] and paired controls [$2,370/7,846$]), censoring $t > T_{\mathrm{susp}, i}$ excludes 2,287 early-suspicion controls ($T_{\mathrm{susp}} \le 19\mathrm{h}$) plus 113 windows across 21 later-suspicion controls (retaining 5,559 controls [5,476 non-suspicion + 83 late-suspicion] and 65,926 control windows) alongside all 408 sepsis stays (4,266 windows; 674 positive across 150 of 151 covered stays, as one stay with $T_{\mathrm{susp}} = 24.37\mathrm{h}$ retained 6 pre-suspicion negative windows). Thus $\mathcal{R}_0$ evaluates 70,192 windows across 5,967 active stays (prevalence 0.960\%), and $\mathcal{R}_2$ ($\delta=2\mathrm{h}$) evaluates 70,129 windows across 5,967 active stays (663 positive across 149 covered stays, prevalence 0.945\%).
+
+Second, under the uniform pre-antimicrobial risk sets ($\mathcal{R}_0^{\mathrm{Rx}}, \mathcal{R}_2^{\mathrm{Rx}}$; $C_i = T_{\mathrm{Rx,antimicrobial}, i}$ extracted from Section S1.5 24-class systemic prescriptions within $[\mathrm{INTIME}-24\mathrm{h}, \dots)$, retaining stays without a matched order as untreated), excluding pre-antimicrobial violations removes 3,485 pre-treated controls ($\le 19\mathrm{h}$; 41,696 windows) and 687 windows across 139 controls treated during surveillance (retaining 4,361 controls: 3,566 untreated + 795 initiating $>19\mathrm{h}$; 51,044 windows) alongside 187 sepsis stays (1,862 windows; excluding 221 sepsis stays with orders $\le 19\mathrm{h}$). Crucially, \textbf{68 covered sepsis stays remain horizon-positive in $\mathcal{R}_0^{\mathrm{Rx}}$} (contributing 279 positive windows: 58 stays initiating systemic antimicrobials after the horizon [239 positive windows] plus 10 covered stays lacking a matched Section S1.5 order [40 positive windows]), yielding 52,906 evaluated windows across 4,548 active stays (prevalence 0.527\%; 4,531 active stays, 67 positive stays, 52,542 windows [270 positive, 0.514\%] under $\mathcal{R}_2^{\mathrm{Rx}}$). Restricting the 25 unmatched sepsis stays out (sensitive strict-order subanalysis) leaves 58 covered sepsis stays and 239 positive windows across 4,523 stays.
+
+\subsection{Alert-Budget Operating Frontiers and Refractory Policy}
+To assess clinical utility under realistic workload constraints, we evaluated models across three predefined alert-budget scenarios:
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item Low budget: 5.0 alert episodes per 100 patient-days ($K=204$ alert episodes).
+    \item Moderate budget: 10.0 alert episodes per 100 patient-days ($K=407$ alert episodes).
+    \item High budget: 20.0 alert episodes per 100 patient-days ($K=814$ alert episodes).
+\end{itemize}
+Alert selection was executed across the full canonical surveillance stream (4,070.8 patient-days; 97,700 windows across all 8,254 test stays) using an explicit chronological hourly 12-hour refractory lockout simulation loop: scanning decision bins $t \in \{19\mathrm{h}, \dots, 30\mathrm{h}\}$ sequentially per stay, an alert fires at the earliest bin satisfying eligibility whose timestamp exceeds any prior alert by $\ge 12\mathrm{h}$, suppressing subsequent bins across $[t, t+12\mathrm{h})$. Because the monitoring interval spans 11 elapsed hours ($t=19\mathrm{h}$ to $t=30\mathrm{h}$), each stay emits at most one alert episode, establishing exact equivalence between explicit hourly lockout simulation and stay-maximum score ranking under deterministic IEEE 754 float64 tie-breaking ($[-\max_t s_i(t), \texttt{ICUSTAY\_ID}, \texttt{copy\_idx}]$). Decision thresholds $\tau$ were identified retrospectively on the completed surveillance stream using exact empirical burden matching (recalculating target alert quota $K_b = \text{round}(q \cdot E_b / 100)$ at each resample, denoted Procedure B in Supplementary Section S1.6), rather than causal prospective streaming calibration. Detection was credited only if the patient's first emitted alert occurred within the actionable pre-onset window ($0 < T_{\text{S3}} - t_{\mathrm{first}} \le 6\mathrm{h}$). 
+
+Statistical inference was established using patient-clustered paired bootstrap resampling ($B=1,000$ resamples). Importantly, bootstrap resamples dynamically recalculated the cohort denominators $N_{V,b} = \sum_{i \in b} V_i$ and $N_{S,b} = \sum_{i \in b} S_i$ for each bootstrap draw $b$, preserving statistical consistency and preventing fixed-denominator distortion in confidence interval estimation.
+
+\subsection{Theoretical Alert Budget Frontier Derivation}
+To resolve whether low bedside detection yield is an artifact of classifier discrimination or an inevitable mathematical property of screening at low hourly prevalence, we formulated a theoretical alert frontier model. Because standard ROC curves can present an overly optimistic assessment under severe class imbalance ($\pi = 0.694\%$), precision-recall metrics and alert-budget modeling are required to reflect clinical utility~\cite{saito2015precision}. Let $Y \in \{0, 1\}$ denote the true horizon-positive binary state with hourly prevalence $\pi = P(Y=1) = 0.694\%$. Let $S$ denote a continuous classifier score. Assuming a standard binormal discrimination model where scores conditional on class follow normal distributions $S \mid Y=0 \sim \mathcal{N}(0, 1)$ and $S \mid Y=1 \sim \mathcal{N}(\mu, 1)$, the separation parameter $\mu$ uniquely determines the classifier's AUROC:
+\begin{equation}
+\text{AUROC} = \Phi\left(\frac{\mu}{\sqrt{2}}\right) \implies \mu = \sqrt{2}\,\Phi^{-1}(\text{AUROC})
+\end{equation}
+where $\Phi$ denotes the standard normal cumulative distribution function. For a chosen decision threshold $\tau$, operational specificity is $Sp(\tau) = \Phi(\tau)$ and sensitivity is $Se(\tau) = \Phi(\mu - \tau)$. The overall alert rate per evaluated window is:
+\begin{equation}
+R(\tau) = P(S \ge \tau) = \pi\,Se(\tau) + (1-\pi)\,[1 - Sp(\tau)]
+\end{equation}
+Under an emitted workload budget of $B$ alert episodes per 100 patient-days, with 24 hourly evaluation windows per patient-day, the maximum permissible hourly alert rate is:
+\begin{equation}
+R_{\text{budget}} = \frac{B}{100 \times 24}
+\end{equation}
+For $B = 10.0$ episodes/100 pt-days, $R_{\text{budget}} = 10 / 2400 \approx 0.004167$ ($0.4167\%$). Because $\pi$ is small ($0.694\%$), satisfying $R(\tau) \le R_{\text{budget}}$ imposes a strict lower bound on specificity:
+\begin{equation}
+Sp(\tau) \ge 1 - \frac{R_{\text{budget}}}{1 - \pi} = 1 - \frac{0.004167}{0.99306} \approx 99.58\%
+\end{equation}
+We numerically solved for threshold $\tau$ satisfying $R(\tau) = R_{\text{budget}}$ across hypothetical AUROCs $\in [0.55, 0.90]$ and computed operating sensitivity, window-level PPV ($Se \cdot \pi / R$), and NNE ($1/\text{PPV}$). We emphasize that this binormal alert frontier model is a window-level theoretical approximation assuming equal score variance across classes and fixed window prevalence ($\pi=0.694\%$). It evaluates point-in-time window alerts and does not explicitly model within-stay temporal autocorrelation, multi-hour sequence dynamics, or refractory alert suppression, serving as an idealized benchmark for screening efficiency under class imbalance.
+
+\subsection{Predictive Model Architectures and Feature Space}
+We evaluated eight predictive architectures spanning three distinct paradigms:
+\begin{enumerate}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Selective State-Space Models (BiMamba SSM):} A bidirectional Mamba architecture leveraging data-dependent selective structured state spaces with linear $O(L)$ scan complexity~\cite{gu2023mamba,gu2022efficiently}, mean-pooling hidden representations across length $L=20$ temporal lookback sequences.
+    \item \textbf{Deep Sequence Transformers:} A Mask-Aware Clinical Transformer (using multi-head self-attention across 42 channels: 21 physiological features augmented with 21 binary observation indicator masks $\mathbf{m}_{i,t} \in \{0, 1\}^{21}$ to capture informative missingness) and a baseline unmasked Clinical Transformer (operating directly across 21 physiological channels).
+    \item \textbf{Tabular and Ensemble Baselines:} Random Forest, XGBoost, LightGBM, $L_2$-regularized Logistic Regression, and a multi-model stacking ensemble combining out-of-fold predictions via logistic meta-learning.
+\end{enumerate}
+The feature space comprised 21 physiological variables extracted hourly: 6 vital signs (heart rate, systolic blood pressure, diastolic blood pressure, mean arterial pressure, respiratory rate, temperature), 2 oxygenation and respiratory support variables (peripheral oxygen saturation [$\text{SpO}_2$], fraction of inspired oxygen [$\text{FiO}_2$]), and 13 clinical and laboratory biomarkers (white blood cell count, platelet count, hemoglobin, hematocrit, serum creatinine, blood urea nitrogen, glucose, potassium, lactate, base excess, arterial pH, partial thromboplastin time [PTT], and aspartate aminotransferase [AST]). Missing values were forward-filled (up to 4 hours for vitals, 24 hours for laboratory tests) and median-imputed. Following established formulations~\cite{shayan2025enhanced}, lookback intervals $[t-20\mathrm{h}, t)$ strictly preceded decision time $t$. Discrete integer scores (qSOFA, NEWS2) were excluded due to tie-dominated step functions that resist continuous budget tuning.
+
+\section{Results}
+\subsection{Cohort Progression and Denominator Accounting}
+Table~\ref{tab:table1} traces patient cohort attrition and denominator progression across the evaluation cascade. In the MetaVision prospective-replay cohort ($N=8,254$ stays), 408 stays developed operational Sepsis-3 ($4.94\%$). Conditioning on the prespecified second-day surveillance protocol (hours 19--30) retained 151 covered sepsis stays ($37.01\%$), while 257 stays ($62.99\%$) developed sepsis after hour 36 ($V=0$), falling outside the monitoring protocol. Among the 151 covered stays, 150 satisfied pre-suspicion eligibility under $T_{\mathrm{susp}}$ ($O_0^{\mathrm{susp}}=1$: $99.34\%$; cohort ceiling $150/408 = 36.76\%$), whereas 68 covered stays satisfied definite pre-antimicrobial eligibility under filtered $T_{\mathrm{Rx,start}}$ ($O_0^{\mathrm{Rx}}=1$: $45.03\%$; interval bound $[68, 111]/408 = [16.67\%, 27.21\%]$). Across all 8,254 stays, the 12 hourly surveillance bins generated 97,700 evaluated windows, of which 678 were horizon-positive ($Y=1$), establishing an hourly positive prevalence of $\pi = 0.694\%$.
+
+\begin{table}[htbp]
+\begin{singlespace}
+\centering
+\fontsize{7.4pt}{9.1pt}\selectfont
+\renewcommand{\arraystretch}{0.94}
+\setlength{\tabcolsep}{2.0pt}
+\caption{Cohort progression and denominator accounting ledger across evaluation cascade}
+\label{tab:table1}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.25cm} c c c c >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Progression Stage} & \textbf{Stays} & \textbf{Evaluated Windows} & \textbf{Pt-Days} & \textbf{Prev. / Share} & \textbf{Key Attrition Mechanism \& Definition} \\
+\midrule
+1. Total Base Stays & 8,254 & 97,700 & 4,070.8 & 0.694\% & Adult first ICU stays ($\text{LOS} \ge 4\mathrm{h}$, excl.\ CSRU); $0 < T_{\text{S3}} \le 19\mathrm{h}$ excluded \\
+2. Non-Sepsis Controls & 7,846 & 93,427 & 3,892.8 & 95.06\% & 5,476 (69.79\%) lack $T_{\mathrm{susp}}$ pair; 3,566 (45.45\%) zero Section S1.5 Rx in $[\text{INTIME}-24\mathrm{h}, \dots)$ (43.60\% full HADM) \\
+3. Incident Sepsis ($S=1$) & 408 & 4,273 (678 pos / 3,595 neg) & 178.0 & 15.867\% & Acute $\Delta\text{SOFA} \ge 2$ within $[-24\text{h}, +12\text{h}]$ of $T_{\mathrm{susp}}$; 110 onset $<30\mathrm{h}$ \\
+\quad 3a. Covered ($V=1$) & 151 & 1,189 (678 pos / 511 neg) & 49.5 & 57.02\% & Onset hours 20--36 ($37.0\%$); 257 ($63.0\%$) onset $>36\text{h}$ ($V=0$) \\
+\quad 3b. Suspicion Eligible & 150 & 1,182 (674 pos / 508 neg) & 49.3 & 57.02\% & 99.3\% eligible under $T_{\mathrm{susp}}$ ($100/151$ first-bin lookback floor) \\
+\quad 3c. Pre-Rx Eligible & 68 & 279 pos (239 Rx + 40 unm.) & --- & 45.03\% & 68/151 definite ($43$ indet; $[68, 111]/408 = [16.7\%, 27.2\%]$) under 24-class $T_{\mathrm{Rx,start}}$ \\
+4. Canonical Risk Set $\mathcal{R}$ & 8,254 & 97,700 (678 pos / 97,022 neg) & 4,070.8 & 0.694\% & Unconstrained benchmark (12 bins $t \in \{19\text{h}, \dots, 30\text{h}\}$, spanning $[18\text{h}, 30\text{h}]$) \\
+5. Suspicion Set $\mathcal{R}_0$ & 5,967 & 70,192 (674 pos / 69,518 neg) & 2,924.7 & 0.960\% & Uniform $T_{\mathrm{susp}}$ censoring ($t \le T_{\mathrm{susp}}$; 5,559 controls + 408 sepsis; 150/151 pos) \\
+6. Buffered Set $\mathcal{R}_2$ & 5,967 & 70,129 (663 pos / 69,466 neg) & 2,922.0 & 0.945\% & 2-hour suspicion margin ($t + 2\text{h} \le T_{\mathrm{susp}}$; 5,559 controls + 408 sepsis; 149/151 pos) \\
+7. Pre-Rx Task $\mathcal{R}_0^{\mathrm{Rx}}$ & 4,548 & 52,906 (279 pos / 52,627 neg) & 2,204.4 & 0.527\% & Uniform 24-class $T_{\mathrm{Rx,start}}$ censoring (4,361 controls + 187 sepsis; 68 pos stays) \\
+8. Buffered Pre-Rx $\mathcal{R}_2^{\mathrm{Rx}}$ & 4,531 & 52,542 (270 pos / 52,272 neg) & 2,189.2 & 0.514\% & 2-hour antimicrobial margin (4,346 controls + 185 sepsis; 67 pos stays) \\
+\bottomrule
+\end{tabularx}
+\par\smallskip{\fontsize{7.5pt}{9pt}\selectfont \textbf{Notes:} Denominators traced across suspicion ($T_{\mathrm{susp}}$) and Section S1.5 24-class antimicrobial ($T_{\mathrm{Rx,start}} \equiv T_{\mathrm{Rx,antimicrobial}}$) clocks. In Rows 5--6, 5,967 active stays comprise 5,559 controls (5,476 unpaired + 83 late suspicion) and 408 sepsis stays (1 covered stay with $T_{\mathrm{susp}} = 24.37\mathrm{h}$ retains 6 negative windows but 0 horizon-positive windows). In Row 7, 4,548 active stays comprise 4,361 controls (3,566 untreated in $[\mathrm{INTIME}-24\mathrm{h}, \dots)$ + 795 initiating $>19\mathrm{h}$) and 187 sepsis stays (68 covered horizon-positive: 58 with Rx after window [239 pos] + 10 unmatched [40 pos]). Historical cohort ($N=3,581$) comprises CareVue-only (1,687), MetaVision-only (1,886), and 8 transitional stays.}
+\end{singlespace}
+\end{table}
+
+\subsection{Lookback Floor Clustering in MIMIC-III and Replication in Modern MIMIC-IV}
+Evaluation of the operational lead gap ($G_i = T_{\mathrm{susp}, i} - T_{\text{S3}, i}$) revealed that 274 of 408 incident sepsis stays (67.16\%) in the MetaVision cohort and 100 of 151 surveillance-covered stays (66.23\%) were assigned onset at the earliest evaluated search bin ($\texttt{baseline\_start\_h}_i = \lfloor x_i \rfloor$). In these 274 first-bin stays, the lead gap algebraically satisfies $24\mathrm{h} \le G_i < 25\mathrm{h}$ (median $+24.48\mathrm{h}$, IQR: $24.21\text{--}24.71\mathrm{h}$; range: $24.00\text{--}24.99\mathrm{h}$; in the 100 covered first-bin stays: median $+24.44\mathrm{h}$, IQR: $24.18\text{--}24.71\mathrm{h}$). Across all 408 incident stays, the overall lead gap ranged from $-11.21\mathrm{h}$ to $+24.99\mathrm{h}$ (median $+24.21\mathrm{h}$, IQR: $22.76\text{--}24.59\mathrm{h}$). 
+
+To verify whether this boundary phenomenon was an artifact unique to the MIMIC-III database, we executed a cross-database replication across historical MIMIC-III ($N=3,581$) and modern MIMIC-IV v3.1 ($N=1,596$ incident sepsis stays: 69.61\% [$1,111/1,596$] eMAR-confirmed, 21.93\% [$350/1,596$] \texttt{prescriptions} fallback, and 8.46\% [$135/1,596$] $T_{\mathrm{susp}}$ fallback; Table S1D [see Additional file 1]). In broad MIMIC-III, 987 stays (27.56\%) clustered within 1 hour of the 24-hour floor ($G_i \in [23\mathrm{h}, 25\mathrm{h}]$). In modern MIMIC-IV, despite primary reliance on minute-resolved electronic medication administration records (eMAR), \textbf{355 of 1,596 incident sepsis stays (22.24\%) similarly clustered directly at the 24-hour lookback floor} ($G_i \in [23\mathrm{h}, 25\mathrm{h}]$; median lead gap $+24.30\mathrm{h}$, IQR: $23.80\text{--}24.67\mathrm{h}$). Across all 1,596 incident stays in MIMIC-IV, the overall median lead gap was $+1.43\mathrm{h}$ (IQR: $-1.44$ to $+22.22\mathrm{h}$; range: $-11.97$ to $+24.99\mathrm{h}$). This cross-database replication confirms that lookback flooring is a fundamental structural property of discrete Sepsis-3 hourly benchmark queries, rather than an idiosyncrasy of legacy EHR systems.
+
+\subsection{Pre-Suspicion and Uniform Pre-Antimicrobial Discrimination Analysis}
+Table~\ref{tab:table2} (Panel A) summarizes model discrimination across the canonical surveillance stream ($\mathcal{R}$) and uniform suspicion-censored sets ($\mathcal{R}_0$ and $\mathcal{R}_2$), alongside the restored uniform pre-antimicrobial stratum ($\mathcal{R}_0^{\mathrm{Rx}}$; Table~\ref{tab:table2} Panel B and Table S2B [see Additional file 1]). In the canonical evaluation set, discrimination was modest across all model classes: AUROC ranged from 0.5239 (baseline Clinical Transformer) to 0.6326 (BiMamba SSM; 95\% CI: 0.5872--0.6733). The Multi-Model Stacking Ensemble achieved AUROC 0.6284 (95\% CI: 0.5829--0.6699), followed by Random Forest (0.6108; 95\% CI: 0.5643--0.6535). The Mask-Aware Clinical Transformer achieved AUROC 0.5942 (95\% CI: 0.5467--0.6410), substantially outperforming the unmasked Transformer baseline (0.5239; 95\% CI: 0.4808--0.5653). Tabular gradient-boosted models achieved 0.5670 (XGBoost; 95\% CI: 0.5208--0.6102) and 0.5613 (LightGBM; 95\% CI: 0.5161--0.6026), while $L_2$ Logistic Regression achieved 0.5593 (95\% CI: 0.5097--0.6048). Because of low hourly prevalence ($\pi = 0.694\%$), AUPRC values ranged from 0.808\% to 1.209\% across all models (Table~\ref{tab:table2}).
+
+Restricting evaluation to the suspicion-censored sets ($\mathcal{R}_0, \mathcal{R}_2$) produced minor shifts in measured discrimination (paired $\Delta\text{AUROC}$ between $-0.0027$ and $+0.0107$; BiMamba SSM AUROC 0.6433 [95\% CI: 0.5998--0.6835; paired $\Delta = +0.0107$, 95\% CI: $+0.0060$ to $+0.0175$] in $\mathcal{R}_0$ and 0.6447 in $\mathcal{R}_2$). Crucially, however, when restricting evaluation uniformly across both cases and controls to genuinely pre-antimicrobial decision bins ($\mathcal{R}_0^{\mathrm{Rx}}$: 4,548 active stays, 68 covered sepsis stays, 52,906 windows, 279 positive windows, $\pi = 0.527\%$; Table~\ref{tab:table2} Panel B), \textbf{deep sequential models lost their canonical discriminative advantage}: BiMamba SSM declined from 0.6326 to 0.6158 (95\% CI: 0.5447--0.6828; paired $\Delta = -0.0168$) and the Mask-Aware Clinical Transformer dropped from 0.5942 to 0.5574 (95\% CI: 0.4842--0.6232; paired $\Delta = -0.0368$), whereas Random Forest achieved the highest pre-antimicrobial AUROC (0.6308; 95\% CI: 0.5620--0.6989; AUPRC 1.060\%), followed by the Multi-Model Stacking Ensemble (0.6222; 95\% CI: 0.5529--0.6903; AUPRC 1.073\%) and $L_2$ Logistic Regression (0.5962; 95\% CI: 0.5258--0.6601), with AUPRC remaining near 0.6\%--1.1\% across all architectures.
+
+Upstream validation in the CareVue development split ($N=2,593$ stays, $337$ sepsis cases) demonstrated consistent discrimination ranges (AUROC $0.56\text{--}0.62$ across baseline architectures; BiMamba SSM validation AUROC $0.621$, 95\% CI: $0.584\text{--}0.658$), confirming that modest model discrimination reflects a genuine surveillance challenge across EHR documentation systems rather than overfitting to MetaVision. Uncalibrated model scores exhibited calibration drift in the upper tails; applying post-hoc temperature scaling ($T=1.15$ for sequence models; Platt scaling for tabular models; calibration slopes $0.925\text{--}0.935$, quantile ECE $0.10\%\text{--}0.19\%$, test Brier scores $0.006882\text{--}0.006893$ relative to null prevalence baseline $\text{BS}_{\text{null}} = 0.006891$; Supplementary Section S1.4 and Table S2 [see Additional file 1]) preserved AUROC and rank order while aligning predicted probabilities with observed event frequencies.
+
+\begin{table}[htbp]
+\begin{singlespace}
+\centering
+\fontsize{7.2pt}{9.0pt}\selectfont
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{2.2pt}
+\caption{Predictive discrimination across canonical, suspicion-censored, and uniform pre-antimicrobial risk sets}
+\label{tab:table2}
+\begin{tabularx}{\linewidth}{@{}l >{\centering\arraybackslash}p{2.25cm} >{\centering\arraybackslash}p{2.25cm} >{\centering\arraybackslash}p{2.25cm} >{\centering\arraybackslash}X@{}}
+\toprule
+\textbf{Model Architecture / Metric} &
+\makecell{\textbf{Canonical Eval.}\\\textbf{($\mathcal{R}$)}} &
+\makecell{\textbf{Suspicion-Cens.}\\\textbf{($\mathcal{R}_0$, $\delta=0\mathrm{h}$)}} &
+\makecell{\textbf{Buffered Susp.}\\\textbf{($\mathcal{R}_2$, $\delta=2\mathrm{h}$)}} &
+\makecell{\textbf{Paired $\Delta\text{AUROC}$}\\\textbf{($\mathcal{R}_0 - \mathcal{R}$)}} \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{\textbf{Panel A: Canonical and Suspicion-Censored Evaluation Sets ($N=8,254 \to 5,967$ stays; $T_{\mathrm{susp}}$ clock)}}} \\
+\addlinespace[1.5pt]
+\textbf{BiMamba SSM (Proposed)} & 0.6326 (0.5872--0.6733) & 0.6433 (0.5998--0.6835) & 0.6447 (0.6002--0.6860) & +0.0107 (+0.0060 to +0.0175) \\
+\quad \textit{AUPRC \%} & \textit{1.209\% (0.892--1.769\%)} & \textit{1.656\% (1.235--2.329\%)} & \textit{1.647\% (1.220--2.331\%)} & --- \\
+\textbf{Multi-Model Stacking Ensemble} & 0.6284 (0.5829--0.6699) & 0.6351 (0.5897--0.6771) & 0.6370 (0.5913--0.6799) & +0.0067 (+0.0021 to +0.0137) \\
+\quad \textit{AUPRC \%} & \textit{1.206\% (0.882--1.748\%)} & \textit{1.621\% (1.207--2.263\%)} & \textit{1.613\% (1.198--2.255\%)} & --- \\
+\textbf{Random Forest} & 0.6108 (0.5643--0.6535) & 0.6143 (0.5684--0.6575) & 0.6173 (0.5712--0.6612) & +0.0034 (-0.0008 to +0.0101) \\
+\quad \textit{AUPRC \%} & \textit{1.080\% (0.821--1.434\%)} & \textit{1.470\% (1.138--1.920\%)} & \textit{1.461\% (1.120--1.916\%)} & --- \\
+\textbf{Mask-Aware Clinical Transformer} & 0.5942 (0.5467--0.6410) & 0.5961 (0.5490--0.6422) & 0.5954 (0.5480--0.6426) & +0.0020 (-0.0024 to +0.0083) \\
+\quad \textit{AUPRC \%} & \textit{1.013\% (0.766--1.303\%)} & \textit{1.382\% (1.048--1.760\%)} & \textit{1.365\% (1.032--1.752\%)} & --- \\
+\textbf{Tabular GBDT (XGBoost)} & 0.5670 (0.5208--0.6102) & 0.5643 (0.5186--0.6082) & 0.5652 (0.5192--0.6099) & -0.0027 (-0.0070 to +0.0038) \\
+\quad \textit{AUPRC \%} & \textit{0.977\% (0.739--1.357\%)} & \textit{1.320\% (1.008--1.817\%)} & \textit{1.313\% (0.998--1.811\%)} & --- \\
+\textbf{Tabular GBDT (LightGBM)} & 0.5613 (0.5161--0.6026) & 0.5587 (0.5139--0.6010) & 0.5598 (0.5145--0.6033) & -0.0026 (-0.0070 to +0.0038) \\
+\quad \textit{AUPRC \%} & \textit{0.893\% (0.694--1.195\%)} & \textit{1.222\% (0.957--1.629\%)} & \textit{1.214\% (0.949--1.630\%)} & --- \\
+\textbf{Logistic Regression ($L_2$)} & 0.5593 (0.5097--0.6048) & 0.5654 (0.5157--0.6107) & 0.5657 (0.5150--0.6127) & +0.0061 (+0.0023 to +0.0116) \\
+\quad \textit{AUPRC \%} & \textit{0.939\% (0.716--1.218\%)} & \textit{1.337\% (1.012--1.740\%)} & \textit{1.325\% (1.002--1.731\%)} & --- \\
+\textbf{Clinical Transformer (Baseline)} & 0.5239 (0.4808--0.5653) & 0.5296 (0.4851--0.5712) & 0.5286 (0.4834--0.5705) & +0.0057 (+0.0019 to +0.0110) \\
+\quad \textit{AUPRC \%} & \textit{0.808\% (0.609--1.381\%)} & \textit{1.147\% (0.857--1.904\%)} & \textit{1.131\% (0.845--1.894\%)} & --- \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{\textbf{Panel B (Table 2B): Uniform Pre-Antimicrobial Risk Set ($\mathcal{R}_0^{\mathrm{Rx}}$: 4,548 stays, 68 pos stays, 52,906 windows, 279 pos, $\pi=0.527\%$)}}} \\
+\textbf{Model Architecture} & \textbf{$\mathcal{R}_0^{\mathrm{Rx}}$ AUROC [95\% CI]} & \textbf{$\mathcal{R}_0^{\mathrm{Rx}}$ AUPRC \% [95\% CI]} & \textbf{Paired $\Delta\text{AUROC}$ ($\mathcal{R}_0^{\mathrm{Rx}} - \mathcal{R}$)} & \textbf{Rank ($\mathcal{R} \to \mathcal{R}_0^{\mathrm{Rx}}$)} \\
+\midrule
+\textbf{Random Forest} & 0.6308 (0.5620--0.6989) & 1.060\% (0.635\%--2.030\%) & +0.0200 (-0.0308 to +0.0721) & \#3 $\to$ \#1 \\
+\textbf{Multi-Model Stacking Ensemble} & 0.6222 (0.5529--0.6903) & 1.073\% (0.628\%--2.208\%) & -0.0061 (-0.0585 to +0.0470) & \#2 $\to$ \#2 \\
+\textbf{BiMamba SSM (Proposed)} & 0.6158 (0.5447--0.6828) & 1.039\% (0.597\%--2.388\%) & -0.0168 (-0.0675 to +0.0365) & \#1 $\to$ \#3 \\
+\textbf{Logistic Regression ($L_2$)} & 0.5962 (0.5258--0.6601) & 0.861\% (0.556\%--1.297\%) & +0.0369 (-0.0189 to +0.0880) & \#7 $\to$ \#4 \\
+\textbf{Tabular GBDT (XGBoost)} & 0.5699 (0.5039--0.6356) & 0.852\% (0.529\%--1.600\%) & +0.0029 (-0.0477 to +0.0574) & \#5 $\to$ \#5 \\
+\textbf{Tabular GBDT (LightGBM)} & 0.5656 (0.5024--0.6257) & 0.712\% (0.474\%--1.122\%) & +0.0043 (-0.0442 to +0.0575) & \#6 $\to$ \#6 \\
+\textbf{Mask-Aware Clinical Transformer} & 0.5574 (0.4842--0.6232) & 0.732\% (0.466\%--1.161\%) & -0.0368 (-0.0888 to +0.0164) & \#4 $\to$ \#7 \\
+\textbf{Clinical Transformer (Baseline)} & 0.5161 (0.4502--0.5798) & 0.617\% (0.414\%--0.977\%) & -0.0079 (-0.0568 to +0.0387) & \#8 $\to$ \#8 \\
+\bottomrule
+\end{tabularx}
+\par\smallskip{\fontsize{7.5pt}{9pt}\selectfont \textbf{Notes:} Panel A contrasts canonical surveillance ($\mathcal{R}$) against uniform suspicion-pair censoring ($\mathcal{R}_0, \mathcal{R}_2$; $T_{\mathrm{susp}}$ clock). Panel B reports uniform pre-antimicrobial discrimination ($\mathcal{R}_0^{\mathrm{Rx}}$) using Section S1.5 24-class systemic antimicrobial initiation timestamps ($T_{\mathrm{Rx,antimicrobial}}$; Table S2B). Parentheses denote 95\% bootstrap confidence intervals dynamically recalculated across $B=1,000$ patient clusters (seed 42).}
+\end{singlespace}
+\end{table}
+
+\subsection{Observed Burden-Matched Alert Frontiers and Detection Yield}
+Table~\ref{tab:table3} and Figure~\ref{fig:frontiers} demonstrate the observed trade-off between emitted alert workload and patient detection yield under 12-hour refractory alert suppression. At an operational ceiling of 10 alert episodes per 100 patient-days ($K=407$ emitted alerts across 4,070.8 patient-days), episode-level PPV across all eight models ranged from 0.98\% to 1.72\%, corresponding to 58.1 to 101.8 simulated alert evaluations per detected patient ($\text{NNE}$). 
+
+BiMamba SSM and LightGBM achieved the highest PPV at 1.72\% (95\% CI: 0.49--2.95\%; 7 detected cases out of 150 suspicion-eligible; $\text{NNE} = 58.1$, 95\% CI: 33.9--203.5; covered sensitivity 4.64\%; whole-population yield 1.72\% [7/408]). Stacking Ensemble, XGBoost, and Random Forest detected 6 cases each (PPV 1.47\%, $\text{NNE} = 67.8$); Mask-Aware Transformer and Clinical Transformer detected 5 cases each (PPV 1.23\%, $\text{NNE} = 81.4$); and $L_2$-Logistic Regression detected 4 cases (PPV 0.98\%, $\text{NNE} = 101.8$). Doubling the permissible alert budget to 20 episodes/100 pt-days ($K=814$) increased detections to 15 patients for XGBoost ($\text{NNE} = 54.3$), 14 patients for Mask-Aware Transformer ($\text{NNE} = 58.1$), 11 patients for $L_2$-Logistic Regression ($\text{NNE} = 74.0$), 10 patients each for BiMamba SSM and LightGBM ($\text{NNE} = 81.4$), 9 patients for Random Forest ($\text{NNE} = 90.4$), 8 patients for Stacking Ensemble ($\text{NNE} = 101.8$), and 7 patients for baseline Clinical Transformer ($\text{NNE} = 116.3$). At the tightest budget of 5.0 episodes/100 pt-days ($K=204$), Stacking Ensemble and LightGBM detected 6 cases (PPV 2.94\%, $\text{NNE} = 34.0$), BiMamba SSM and XGBoost detected 4 cases (PPV 1.96\%, $\text{NNE} = 51.0$), while the Mask-Aware Transformer emitted zero true positive alerts (0 detections, PPV 0.00\%, zero-detection replicate fraction $f_0 = 0.989$). All horizon-correct alerts occurred prior to clinical suspicion ($T_{\mathrm{susp}}$); however, against 24-class antimicrobial prescriptions ($T_{\mathrm{Rx,antimicrobial}}$), only 2 of the 7 timely BiMamba detections at budget 10 (0--3 of 4--7 detections across architectures) preceded systemic antimicrobial ordering.
+
+Analysis of alert occupancy at $K=407$ revealed that of the 407 emitted alerts for BiMamba SSM, 54 fired on sepsis stays and 353 on control stays. Among the 54 sepsis alerts, 7 were timely within $(0, 6]\mathrm{h}$ prior to onset (only 2/7 preceding $T_{\mathrm{Rx,antimicrobial}}$), and 47 occurred prematurely ($>6\mathrm{h}$ prior to onset: 6 on surveillance-covered stays [$V=1$] and 41 on late-onset stays [$V=0$]). Crucially, against Section S1.5 24-class systemic antimicrobial exposure, 234 control alerts (57.5\% of all alerts; 66.3\% of control false alarms) fired on pre-treated controls ($T_{\mathrm{Rx,antimicrobial}} \le 19\mathrm{h}$), 32 fired on controls initiating antimicrobials after hour 19 (31 after the alert), and 87 fired on untreated controls ($234 + 32 + 87 = 353$). Across all eight architectures, pre-surveillance antimicrobial controls ($\le 19\mathrm{h}$) consumed 52.3\% (Stacking Ensemble; 213/407) to 59.7\% ($L_2$-Logistic Regression; 243/407; LightGBM 222/407 [54.5\%]) of all emitted alerts, representing 57.4\% (Baseline Transformer; 214/373) to 66.3\% (BiMamba SSM; 234/353) of false alarms.
+
+\paragraph{AUROC vs. Extreme-Tail Alert Budget Inversion and Score Quantization:}
+A notable phenomenon apparent when comparing Table~\ref{tab:table2} and Table~\ref{tab:table3} is the divergence between global discrimination (AUROC across all 97,700 decision windows) and extreme-tail alert performance under tight bedside workload budgets. Whereas BiMamba SSM demonstrated superior global discrimination ($\text{AUROC} = 0.633$ vs. $0.567$ for XGBoost and $0.561$ for LightGBM), tree-based ensembles matched or exceeded sequence models in detection yield under constrained budgets (e.g., at budget 20, XGBoost detected 15 patients vs. 10 for BiMamba SSM). This behavior stems from the structural difference between full-distribution rank ordering and extreme-tail screening. AUROC integrates over all decision thresholds, dominated by the $99.3\%$ negative surveillance windows, rewarding architectures that globally separate low-risk from moderate-risk trajectories. In contrast, operational alert ceilings of 5 to 20 episodes per 100 patient-days restrict evaluation strictly to the top $0.2\%$ to $0.8\%$ of the score distribution. Gradient-boosted decision trees optimize localized, axis-aligned feature splits that isolate sharp non-linear physiological interactions (e.g., precipitous drops in mean arterial pressure paired with acute hyperlactatemia), placing acute deteriorating cases into the extreme right tail even if their ranking across the remaining $99.2\%$ of stable patient windows is relatively uninformative.
+
+However, this localized tree partitioning also produces severe score quantization. For LightGBM (200 shallow trees, depth 5), when clinically stable or imputed negative windows follow identical feature traversal paths, thousands of patient stays receive identical terminal leaf sums. In the held-out MetaVision cohort, when tuning the decision threshold to emit exactly 20.0 alert episodes per 100 patient-days ($K=814$), the cutoff $\tau = 0.010537$ intersected a massive plateau of 2,636 patient stays sharing the identical float64 score down to 64 bits of IEEE 754 precision (Table S3B [see Additional file 1]). With 623 stays strictly above this score, exactly 191 of the 2,636 tied stays had to be selected into the alert quota, requiring deterministic tie-breaking (ascending \texttt{ICUSTAY\_ID} priority). In contrast, continuous representations like BiMamba SSM exhibited continuous score distributions with zero boundary ties across all evaluated budgets (Table S3B). This contrast demonstrates the operational hazard of deploying discrete step-function classifiers under rigid alert workload caps, where minor calibration shifts or arbitrary tie-breaking can govern bedside alerting.
+
+\begin{table}[htbp]
+\begin{singlespace}
+\centering
+\fontsize{6.8pt}{8.2pt}\selectfont
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{1.0pt}
+\caption{Operational burden-matched alert frontiers under 12-hour refractory suppression}
+\label{tab:table3}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llccccccc@{}}
+\toprule
+\textbf{Budget} & \textbf{Model Architecture} & \textbf{Cutoff ($\tau$)} & \textbf{Alerts} & \textbf{Ep. PPV \% [95\% CI]} & \textbf{Det} & \textbf{Sens. \%} & \textbf{Yield \%} & \textbf{NNE [95\% CI]} \\
+\midrule
+\textbf{5.0 ep / 100 pt-d} & Multi-Model Stacking Ensemble & 0.0145 & 204 & 2.94 (0.98--5.88)\% & 6 & 3.97 (1.31--7.65)\% & 1.47 (0.49--2.86)\% & 34.0 (17.0--102.0) \\
+ & Tabular GBDT (LightGBM) & 0.0117 & 204 & 2.94 (0.98--5.39)\% & 6 & 3.97 (1.26--7.10)\% & 1.47 (0.47--2.61)\% & 34.0 (18.5--102.0) \\
+ & BiMamba SSM (Proposed) & 0.0187 & 204 & 1.96 (0.49--4.45)\% & 4 & 2.65 (0.65--6.20)\% & 0.98 (0.24--2.31)\% & 51.0 (22.5--204.0) \\
+ & Tabular GBDT (XGBoost) & 0.0122 & 204 & 1.96 (0.49--3.94)\% & 4 & 2.65 (0.63--5.63)\% & 0.98 (0.23--2.09)\% & 51.0 (25.4--204.0) \\
+ & Random Forest & 0.0177 & 204 & 1.47 (0.00--3.45)\% & 3 & 1.99 (0.00--4.49)\% & 0.74 (0.00--1.70)\% & 68.0 (29.0--$\infty$) \\
+ & Clinical Transformer (Baseline) & 0.0101 & 204 & 0.98 (0.00--2.46)\% & 2 & 1.32 (0.00--3.50)\% & 0.49 (0.00--1.27)\% & 102.0 (40.6--$\infty$) \\
+ & Logistic Regression ($L_2$) & 0.0103 & 204 & 0.98 (0.00--2.94)\% & 2 & 1.32 (0.00--3.85)\% & 0.49 (0.00--1.45)\% & 102.0 (34.0--$\infty$) \\
+ & Mask-Aware Clinical Transformer & 0.0120 & 204 & 0.00 (0.00--0.00)\%* & 0 & 0.00 (0.00--0.00)\%* & 0.00 (0.00--0.00)\%* & Undefined ($+\infty$) \\
+\midrule
+\textbf{10.0 ep / 100 pt-d} & BiMamba SSM (Proposed) & 0.0165 & 407 & 1.72 (0.49--2.95)\% & 7 & 4.64 (1.33--8.16)\% & 1.72 (0.49--2.93)\% & 58.1 (33.9--203.5) \\
+ & Tabular GBDT (LightGBM) & 0.0110 & 407 & 1.72 (0.49--2.95)\% & 7 & 4.64 (1.38--7.74)\% & 1.72 (0.49--2.89)\% & 58.1 (33.9--203.5) \\
+ & Multi-Model Stacking Ensemble & 0.0131 & 407 & 1.47 (0.25--2.46)\% & 6 & 3.97 (0.70--6.98)\% & 1.47 (0.26--2.54)\% & 67.8 (40.7--407.0) \\
+ & Tabular GBDT (XGBoost) & 0.0114 & 407 & 1.47 (0.49--2.94)\% & 6 & 3.97 (1.32--7.65)\% & 1.47 (0.49--2.85)\% & 67.8 (34.0--203.5) \\
+ & Random Forest & 0.0158 & 407 & 1.47 (0.49--2.70)\% & 6 & 3.97 (1.26--7.29)\% & 1.47 (0.47--2.70)\% & 67.8 (37.0--204.0) \\
+ & Mask-Aware Clinical Transformer & 0.0110 & 407 & 1.23 (0.25--2.46)\% & 5 & 3.31 (0.74--6.67)\% & 1.23 (0.26--2.48)\% & 81.4 (40.7--407.0) \\
+ & Clinical Transformer (Baseline) & 0.0094 & 407 & 1.23 (0.25--2.46)\% & 5 & 3.31 (0.68--6.38)\% & 1.23 (0.25--2.37)\% & 81.4 (40.7--407.0) \\
+ & Logistic Regression ($L_2$) & 0.0095 & 407 & 0.98 (0.25--1.97)\% & 4 & 2.65 (0.59--5.51)\% & 0.98 (0.23--2.07)\% & 101.8 (50.8--408.0) \\
+\midrule
+\textbf{20.0 ep / 100 pt-d} & Tabular GBDT (XGBoost) & 0.0105 & 814 & 1.84 (0.98--2.70)\% & 15 & 9.93 (5.26--14.47)\% & 3.68 (1.87--5.29)\% & 54.3 (37.0--101.9) \\
+ & Mask-Aware Clinical Transformer & 0.0099 & 814 & 1.72 (0.74--2.58)\% & 14 & 9.27 (4.54--13.77)\% & 3.43 (1.59--5.19)\% & 58.1 (38.8--135.7) \\
+ & Logistic Regression ($L_2$) & 0.0088 & 814 & 1.35 (0.49--2.09)\% & 11 & 7.28 (2.74--11.11)\% & 2.70 (0.99--4.18)\% & 74.0 (47.8--203.7) \\
+ & BiMamba SSM (Proposed) & 0.0142 & 814 & 1.23 (0.49--2.09)\% & 10 & 6.62 (3.07--10.89)\% & 2.45 (1.05--4.10)\% & 81.4 (47.9--203.2) \\
+ & Tabular GBDT (LightGBM) & 0.0105 & 814 & 1.23 (0.61--2.09)\% & 10 & 6.62 (3.11--11.04)\% & 2.45 (1.15--4.10)\% & 81.4 (47.9--163.0) \\
+ & Random Forest & 0.0131 & 814 & 1.11 (0.49--1.85)\% & 9 & 5.96 (2.70--9.68)\% & 2.21 (0.96--3.69)\% & 90.4 (54.2--203.7) \\
+ & Multi-Model Stacking Ensemble & 0.0115 & 814 & 0.98 (0.37--1.72)\% & 8 & 5.30 (2.04--9.15)\% & 1.96 (0.74--3.43)\% & 101.8 (58.1--271.3) \\
+ & Clinical Transformer (Baseline) & 0.0088 & 814 & 0.86 (0.25--1.48)\% & 7 & 4.64 (1.51--8.18)\% & 1.72 (0.52--3.04)\% & 116.3 (67.8--407.0) \\
+\bottomrule
+\end{tabular*}
+\par\smallskip{\fontsize{7.5pt}{9pt}\selectfont \textbf{Notes:} Evaluated under exact empirical burden matching with 12-hour refractory alert suppression (Procedure B in Supplementary Section S1.6) across predefined workload budgets. Complete 8-model results across all three budgets are tabulated above and in Additional file 1 Table S3A. Parentheses denote 95\% bootstrap confidence intervals dynamically recalculated across $B=1,000$ patient clusters. *At budget 5.0 ep/100 pt-days, Mask-Aware Clinical Transformer emitted alerts only on control stays (0 true positive detections; $f_0=0.989$), resulting in undefined NNE ($+\infty$).}
+\end{singlespace}
+\end{table}
+
+\subsection{Theoretical Alert Frontier Simulation: The Base-Rate Fallacy}
+To resolve whether this modest bedside yield ($1.72\%$) was an artifact of our models' discrimination ($\text{AUROC} \approx 0.63$) or an unavoidable consequence of screening at low hourly prevalence, we evaluated theoretical alert frontiers across hypothetical AUROCs ($0.55\text{--}0.90$; Table S5 [see Additional file 1]). 
+
+Under the moderate ceiling of 10 episodes/100 pt-days (permissible alert rate $0.4167\%$), maintaining the workload constraint requires operational specificity $>99.58\%$. As summarized in Table S5:
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item A baseline classifier with $\text{AUROC} = 0.55$ achieves sensitivity $0.69\%$ and PPV $1.15\%$ ($\text{NNE} = 86.9$).
+    \item A classifier matching our empirical discrimination ($\text{AUROC} = 0.6326$) achieves operating sensitivity $1.52\%$ and PPV $2.53\%$ ($\text{NNE} = 39.6$; for hypothetical $\text{AUROC} = 0.65$, sensitivity is $1.78\%$ and PPV $2.97\%$, $\text{NNE} = 33.7$).
+    \item A strong classifier with $\text{AUROC} = 0.75$ achieves sensitivity $4.39\%$ and PPV $7.30\%$ ($\text{NNE} = 13.7$).
+    \item Even an exceptional classifier with $\text{AUROC} = 0.85$ operating under this workload constraint achieves an operating sensitivity of only \textbf{10.81\%} and a window-level PPV of \textbf{18.00\%} ($\text{NNE} = 5.6$). Over \textbf{82\% of emitted alerts remain false alarms} (82.00\% false-alarm share) even under $\text{AUROC} = 0.85$.
+    \item An extraordinary classifier with $\text{AUROC} = 0.90$ achieves sensitivity $17.42\%$ and PPV $29.01\%$ ($\text{NNE} = 3.4$; $>70\%$ false alerts).
+\end{itemize}
+These theoretical simulations demonstrate that under strict operational workload constraints, low bedside alert yield is fundamentally governed by the base-rate fallacy rather than model discrimination failure alone.
+
+\subsection{Two-Axis Opportunity and Timestamp Uncertainty Bounds}
+Table~\ref{tab:table4} presents the cross-tabulation of Sepsis Onset Timing against Treatment Proxy Timing. Because MIMIC-III prescription start dates lack time of day, order initiation was evaluated both under declared point assignment (midnight $a_i$) and calendar-day intervals $[a_i, b_i)$.
+
+Under the infection-suspicion anchor ($T_{\mathrm{susp}}$), 150 of 151 covered stays (99.3\%) satisfied definite opportunity under declared midnight assignment $a_i$, bounding opportunity between 36.8\% and 37.0\% ($[150, 151]/408$; $[99.3\%, 100.0\%]$ within-covered). Under filtered 24-class antimicrobial initiation ($T_{\mathrm{Rx,start}}$), MetaVision incident sepsis stays yielded 68 definite pre-treatment covered stays and 43 indeterminate stays, bounding opportunity at $[68, 111]/408 = [16.7\%, 27.2\%]$ cohort-wide ($[45.0\%, 73.5\%]$ within-covered). In broad historical MIMIC-III ($N=3,581$; 337 surveillance-covered stays), 153 stays had definite opportunity, 99 stays were indeterminate, and 85 covered stays were ineligible ($[153, 252]/337 = [45.40\%, 74.78\%]$ within-covered; $[153, 252]/3,581 = [4.27\%, 7.04\%]$ cohort-wide). Replicating in modern MIMIC-IV v3.1 ($N=1,596$, $V=1=120$; 69.61\% eMAR-confirmed, zero eMAR indeterminate cases; 21.93\% \texttt{prescriptions} fallback with 1 indeterminate case; 8.46\% $T_{\mathrm{susp}}$ fallback), pre-treatment opportunity was tightly bounded at $[64, 65]/1,596 = [4.01\%, 4.07\%]$ cohort-wide ($[53.33\%, 54.17\%]$ within-covered; Figure~\ref{fig:clocks} Panel B).
+
+The 150/151 ceiling under $T_{\mathrm{susp}}$ does not establish unprompted pre-treatment warning, whereas evaluating against filtered $T_{\mathrm{Rx,start}}$ exposes wide calendar-day uncertainty (up to 28.5 percentage points in covered MetaVision stays) unless resolved with physical eMAR administration records.
+
+\begin{table}[htbp]
+\begin{singlespace}
+\centering
+\fontsize{7.3pt}{9.2pt}\selectfont
+\renewcommand{\arraystretch}{0.95}
+\setlength{\tabcolsep}{2.3pt}
+\caption{Two-axis cross-tabulation of sepsis onset timing against treatment proxy timing}
+\label{tab:table4}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.75cm} >{\raggedright\arraybackslash}p{3.0cm} c c >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Clinical Evaluation Cohort} & \textbf{Evaluated Reference Anchor} & \textbf{Definite Opp. \%} & \textbf{Indet. \%} & \textbf{Opportunity Bounds [Def, Poss]} \\
+\midrule
+MetaVision Test Sepsis ($N=408$) & Suspicion Anchor ($T_{\mathrm{susp}}$) & 36.76\% (150/408) & 0.25\% (1/408) & [36.76\%, 37.01\%] ($[150, 151]/408$) \\
+Surveillance-Covered ($N=151$) & Suspicion Anchor ($T_{\mathrm{susp}}$) & 99.34\% (150/151) & 0.66\% (1/151) & [99.34\%, 100.00\%] ($[150, 151]/151$) \\
+MetaVision Test Sepsis ($N=408$) & Earliest Rx ($T_{\mathrm{Rx,start}}$) & 16.67\% (68/408) & 10.54\% (43/408) & [16.67\%, 27.21\%] ($[68, 111]/408$) \\
+Surveillance-Covered ($N=151$) & Earliest Rx ($T_{\mathrm{Rx,start}}$) & 45.03\% (68/151) & 28.48\% (43/151) & [45.03\%, 73.51\%] ($[68, 111]/151$) \\
+Historical Broad Sepsis ($N=\text{3,581}$) & Earliest Rx ($T_{\mathrm{Rx,start}}$) & 4.27\% (153/3,581) & 2.76\% (99/3,581) & [4.27\%, 7.04\%] ($[153, 252]/\text{3,581}$) \\
+MIMIC-IV v3.1 Sepsis ($N=\text{1,596}$) & eMAR (69.6\%) + Fallback & 4.01\% (64/1,596) & 0.06\% (1/1,596) & [4.01\%, 4.07\%] ($[64, 65]/\text{1,596}$) \\
+\bottomrule
+\end{tabularx}
+\par\smallskip{\fontsize{7.5pt}{9pt}\selectfont \textbf{Notes:} Evaluated across candidate suspicion pairs ($T_{\mathrm{susp}}$), filtered 24-class earliest prescription dates ($T_{\mathrm{Rx,start}}$), and MIMIC-IV v3.1 eMAR (\texttt{emar.charttime} in 1,111/1,596 [69.61\%], 0 indeterminate; \texttt{prescriptions} fallback in 350/1,596 [21.93\%], 1 indeterminate; $T_{\mathrm{susp}}$ fallback in 135/1,596 [8.46\%]). Complete subgroup strata are tabulated in Additional file 1 Table S4.}
+\end{singlespace}
+\end{table}
+
+\subsection{Cumulative Population Coverage Decomposition}
+Figure~\ref{fig:decomp} illustrates the four-stage cumulative population coverage decomposition ($S \to V \to O \to D$):
+\begin{equation}
+\frac{|V=1|}{|S=1|} \times \frac{|O=1|}{|V=1|} \times \frac{|D=1|}{|O=1|} = \frac{151}{408} \times \frac{150}{151} \times \frac{7}{150} = \frac{7}{408} = 1.72\%
+\end{equation}
+\begin{enumerate}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Surveillance Truncation ($151/408 = 37.0\%$):} 63.0\% of sepsis patients develop onset after hour 36, outside the prespecified second-day surveillance protocol ($V=0$).
+    \item \textbf{Suspicion-Anchor Eligibility ($150/151 = 99.3\%$):} Of the 151 covered stays, 150 had $\ge 1$ pre-suspicion decision time ($T_{\mathrm{susp}}$) [149 of 151 under a 2-hour margin], establishing an anchor ceiling of $150/408 = 36.76\%$.
+    \item \textbf{Model-Alert Policy Detection ($7/150 = 4.67\%$):} Under BiMamba SSM at 10 episodes per 100 patient-days ($K=407$) with 12-hour suppression, the model detects 7 distinct patients (4.67\% of eligible stays; 4.64\% of covered stays ($7/151$); 1.72\% whole-population yield [7/408]; $\text{NNE} = 58.1$). Observed population yield reflects the joint product of surveillance protocol bounds and bedside workload constraints, rather than classifier failure alone.
+\end{enumerate}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Figure1_Clocks_and_Opportunity_Waterfall.pdf}
+    \caption{\textbf{Operational Clocks and Anchor-Dependent Evaluation Eligibility Across EHR Cohorts.} Panel A: Clinical timeline and evaluation risk sets, designated by milestone markers: \textbf{a}, ICU admission reference origin ($t = 0\mathrm{h}, T_{\mathrm{admit}}$); \textbf{b}, protocol surveillance monitoring window (hours 19--30 post-admission, comprising 12 discrete hourly decision bins); \textbf{c}, operationally assigned consensus Sepsis-3 onset ($T_{\mathrm{S3}} = 28.0\mathrm{h}$; full cohort median 49.0h, surveillance-covered median 28.0h); \textbf{d}, clinical suspicion anchor ($T_{\mathrm{susp}} = 52.0\mathrm{h}$, defined per Seymour et al.~\cite{seymour2016assessment} as $\min(T_{\mathrm{abx,pair}}, T_{\mathrm{culture,pair}})$); \textbf{e}, retrospective search-window lead gap ($G_i = T_{\mathrm{susp}} - T_{\mathrm{S3}} = 24\mathrm{h} + h\,\operatorname{frac}(x_i) < 25\mathrm{h}$), where retrospective lookback flooring structurally guarantees pre-suspicion eligibility in 67.2\% of incident stays; \textbf{f}, 6-hour prediction anticipation horizon ($t \in [22\mathrm{h}, 28\mathrm{h})$, evaluating binary target $Y_i(t; 6\mathrm{h}) = \mathbf{1}\{t < T_{\mathrm{S3}} \le t + 6\mathrm{h}\}$); \textbf{g}, pre-suspicion anchor-eligible decision window ($t + \delta \le C_i$; 150 of 151 covered stays, 99.3\%, are eligible under $C_i = T_{\mathrm{susp}}$); \textbf{h}, post-anchor period ($t > C_i$), representing post-anchor observations where clinical action or suspicion markers are already documented. Panel B: Within-covered sepsis stays ($V=1$) timestamp uncertainty and opportunity bounds across reference anchors and EHR cohorts, displaying definite (green), indeterminate (amber), and ineligible (slate grey) opportunity proportions for MetaVision $T_{\mathrm{susp}}$ ($N=151$), MetaVision filtered 24-class $T_{\mathrm{Rx,start}}$ ($N=151$: 45.0\% def, 28.5\% indet, 26.5\% inelig), Broad Historical MIMIC-III ($N=337$: 45.4\% def, 29.4\% indet, 25.2\% inelig), and MIMIC-IV v3.1 ($N=120$: 53.3\% def, 0.8\% indet, 45.8\% inelig).}
+    \label{fig:clocks}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Figure2_Operational_Alert_Budget_Frontier.pdf}
+    \caption{\textbf{Operational Burden-Matched Alert Frontiers Under 12h Refractory Suppression.} Panel A displays episode-level positive predictive value (PPV \%) across prespecified alert budgets (5, 10, and 20 alert episodes per 100 patient-days) across 5 representative architectures (complete 8-model results are tabulated in Table~\ref{tab:table3}). Panel B displays the Number Needed to Evaluate (NNE) per detected patient under 12-hour alert suppression. Operating cutoffs were tuned under exact empirical burden matching with active refractory suppression.}
+    \label{fig:frontiers}
+\end{figure*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.75\textwidth]{Figure3_Three_Stage_Decomposition.pdf}
+    \caption{\textbf{Cumulative Population Coverage and Alert Detection Cascade.} Stepwise patient attrition across the evaluation cascade: from 408 incident sepsis stays ($100.0\%$), to surveillance protocol coverage ($N=151$, $37.0\%$, with $63.0\%$ onset $>36\mathrm{h}$), retrospective suspicion-anchor eligibility ($N=150$, $36.76\%$ of incident stays; $99.34\%$ of covered stays), and timely detection under an operational budget of 10 episodes/100 patient-days ($N=7$, $1.72\%$).}
+    \label{fig:decomp}
+\end{figure*}
+
+\section{Discussion}
+\subsection{Distinguishing Care-Process Forecasting from Sepsis Anticipation}
+A key conceptual distinction formalized in this study is that predicting antibiotic initiation across all hospitalized patients and anticipating physiological sepsis deterioration represent two fundamentally distinct prediction tasks. When early warning benchmarks predict antibiotic initiation, they evaluate care-process forecasting---that is, predicting clinician ordering behavior, including empiric prescribing in culture-negative patients, prophylactic coverage in post-surgical admissions, and routine broad-spectrum escalation, illustrating how misaligned prediction targets and observation windows can induce structural label leakage~\cite{davis2024framework}. In contrast, physiological sepsis anticipation retains the disease outcome (acute life-threatening organ dysfunction caused by a dysregulated host response to infection) while evaluating whether algorithmic alerts precede therapeutic action. Conflating care-process prediction with sepsis anticipation risks creating self-fulfilling decision support loops where models merely mirror existing clinician practice rather than identifying unprompted deterioration.
+
+\subsection{The Base-Rate Fallacy and Theoretical Bedside Workload Frontiers}
+Our simulation of theoretical alert frontiers across discrimination regimes (AUROC range 0.55--0.90; Table S5) provides crucial insight into the realities of bedside decision support. In intensive care surveillance, the hourly prevalence of new sepsis onset is inherently low ($\pi = 0.694\%$). When clinical leadership imposes a necessary alert workload ceiling (e.g., 10 episodes per 100 patient-days) to prevent nurse and physician cognitive overload, the classifier is forced to operate at an extreme specificity threshold ($Sp > 99.58\%$). 
+
+Under these operational constraints, the base-rate fallacy dominates: even a hypothetical model with $\text{AUROC} = 0.85$ achieves a theoretical window-level PPV of only $18.00\%$ and an operating sensitivity of $10.81\%$, generating over $82\%$ false alarms ($\text{NNE} = 5.6$). Moreover, high discrimination does not ensure calibrated risk probabilities at low decision thresholds, where calibration directly governs alert safety and clinical utility~\cite{vancalster2019calibration}. This theoretical alert frontier analysis demonstrates how low hourly prevalence decouples observed alert fatigue from classifier discrimination alone, explaining why models with high retrospective AUROCs consistently encounter severe alert fatigue in prospective trials. This finding is consistent with recent multi-hospital findings by Dutta et al.~\cite{dutta2026performance}, where a model exhibiting retrospective AUROC between 0.85 and 0.94 yielded an empirical real-world PPV of only 5.9\% to 11.4\%.
+
+\subsection{Cross-Database Generalizability of Lookback Flooring in Sepsis-3-Derived Phenotyping Implementations}
+Our analysis demonstrates that the 24-hour lead gap clustering ($G_i \approx 24\mathrm{h}$) is not an idiosyncratic artifact of the MIMIC-III database, but a mathematical consequence of discrete lookback flooring in consensus Sepsis-3 phenotyping queries. In MIMIC-III MetaVision, 67.2\% of incident sepsis stays exhibited this first-bin assignment. Importantly, our replication in modern MIMIC-IV v3.1 ($N=1,596$; 69.61\% eMAR-confirmed, 21.93\% \texttt{prescriptions} fallback, 8.46\% $T_{\mathrm{susp}}$ fallback) confirmed that \textbf{22.24\% of incident sepsis stays cluster within one hour of the 24-hour floor}, even when primary treatment timestamps come from minute-resolved eMAR. 
+
+Furthermore, our examination of baseline SOFA window mechanics reveals that when acute organ dysfunction subsequently resolves during an ICU stay, the candidate baseline minimum across $[T_{\mathrm{susp}}-24\mathrm{h}, T_{\mathrm{susp}}]$ can occur after the initial qualifying bin, creating an apparent retrospective 2-point increase at the earliest evaluated bin. Informatics researchers evaluating pre-suspicion opportunity must recognize that apparent multi-hour lead times in first-bin assigned patients reflect retrospective lookback logic rather than independent empirical warning of physiological deterioration.
+
+\subsection{Clinical Decision Support Implementation: From Orders to Active eMAR}
+Auditing uniform pre-antimicrobial evaluation against earliest filtered 24-class antimicrobial prescriptions ($T_{\mathrm{Rx,start}}$) exposes both care-process confounding and severe EHR timestamp uncertainty. In MIMIC-III, prescription start dates (\texttt{prescriptions.\allowbreak startdate}) default to midnight and lack time-of-day precision. Over half of MetaVision incident sepsis stays (221/408, 54.17\%) and 44.4\% of non-sepsis controls (3,485/7,846) received empiric coverage or surgical prophylaxis prior to surveillance hour 19 ($T_{\mathrm{Rx,start}} \le 19\mathrm{h}$), while 45.45\% of controls had zero filtered systemic antimicrobials within $[\mathrm{INTIME}-24\mathrm{h}, \dots)$ (43.60\% across full hospitalization, contrasted against 69.79\% lacking a Sepsis-3 suspicion pair). Even among the restored 68 covered sepsis stays eligible before filtered systemic antimicrobials in $\mathcal{R}_0^{\mathrm{Rx}}$ (279 positive windows), deep sequential models lost their global AUROC advantage over tabular Random Forest (BiMamba 0.6158, Mask-Aware Transformer 0.5574 vs.\ Random Forest 0.6308; AUPRC $\le 1.073\%$), while 28.5\% of covered sepsis stays ($43/151$) remained interval-indeterminate due to midnight date coarsening.
+
+For real-world CDSS deployment, health systems must combine minute-resolved electronic medication administration records (eMAR) and barcode medication administration (BCMA) timestamps with structured order/infusion feeds---accounting for route-field missingness (observed in 79.5\% of MIMIC-IV \texttt{emar\_detail} antimicrobial administrations, particularly continuous intravenous infusions) and explicit fallback provenance across the 30.39\% of stays without eMAR drug matches. Active medication tracking allows decision support algorithms to suppress alerts on patients already receiving therapeutic broad-spectrum antimicrobials without erroneously silencing true pre-treatment deterioration. Furthermore, clinical informatics benchmarks must incorporate causal antecedent physiological baselines (such as pre-admission vital signs or rolling 24-hour windows) rather than retrospective lookback search windows that evaluate organ dysfunction relative to a post-deterioration minimum.
+
+\subsection{Strengths and Limitations}
+This study possesses notable strengths: it formalizes an assumption-explicit algebraic proof of lookback flooring, benchmarks eight diverse modern ML architectures under an explicit chronological hourly 12-hour refractory lockout simulator with deterministic tie-breaking, reconciles pre-suspicion ($T_{\mathrm{susp}}$) versus 24-class systemic antimicrobial ($\mathcal{R}_0^{\mathrm{Rx}}$) evaluation, executes cross-database replication in modern MIMIC-IV v3.1 with audited eMAR provenance, and establishes theoretical performance bounds across discrimination regimes.
+
+Several limitations must be acknowledged:
+\begin{enumerate}
+    \setlength{\itemsep}{0pt}
+    \setlength{\parsep}{0pt}
+    \setlength{\parskip}{0pt}
+    \item \textbf{Single-Institution Development Substrate:} Primary model training and prospective-replay auditing were conducted within a single tertiary academic medical center (BIDMC, Boston, MA). Although evaluated across an inter-era vendor transition (CareVue to MetaVision) and replicated in MIMIC-IV, multi-center prospective validation across community and rural hospital networks with standardized reporting of AI clinical interventions~\cite{bates2020reporting} remains necessary to establish operational generalizability.
+    \item \textbf{Surveillance Protocol Window and Upstream Benchmark Conditioning:} The surveillance protocol evaluated up to 12 scheduled hourly decision bins indexed to $t \in \{19, \dots, 30\}\mathrm{h}$ post-admission to audit benchmark predictive mechanics for deterioration occurring between hours 20 and 36, rather than serve as an operational restriction on continuous 24/7 ICU monitoring. Under the upstream benchmark window generator, eligible adult stays ($\text{LOS} \ge 4\mathrm{h}$) were allocated $\min(12, \lfloor\text{LOS}\rfloor)$ evaluation bins: 180 controls with $\text{LOS} < 12\mathrm{h}$ contributed 4--11 bins ($1,435$ windows), while controls with $\text{LOS} \in [12\mathrm{h}, 30\mathrm{h})$ were allocated 12 bins with forward-filled features. In sensitivity analyses restricting the cohort to patients hospitalized throughout the entire 30-hour surveillance period ($\text{LOS} \ge 30\mathrm{h}$; $N=5,231$ stays, $62,149$ windows), model discrimination rankings (BiMamba SSM AUROC 0.604, Multi-Model Stacking Ensemble 0.604, Random Forest 0.592, LightGBM 0.554), the lookback floor artifact, pre-antimicrobial censoring degradation, and alert-budget trade-offs remained consistent (Supplementary Section S1.1). Furthermore, defining $V=1$ requires onset between hours 20 and 36, which serves as an exploratory audit partition rather than a prospective bedside screening policy.
+    \item \textbf{Retrospective Alert Matching and Refractory Duration Scope:} The 12-hour refractory duration over an 11-hour surveillance monitoring window allows at most one alert episode per patient stay during surveillance. Operating thresholds $\tau$ were selected retrospectively on the completed surveillance stream using exact empirical burden matching (Procedure B in Supplementary Section S1.6), representing an upper bound on what causal streaming thresholding might achieve.
+    \item \textbf{Continuous Models Scope and Calibration Drift:} We restricted evaluation to continuous multivariate ML architectures capable of continuous threshold tuning, excluding discrete integer scoring heuristics (e.g., qSOFA, NEWS2) whose step-function score distributions with pervasive ties resist precise alert-budget calibration. Additionally, while discrimination and thresholded alert rates were evaluated across eras, continuous risk calibration across EHR transitions was not dynamically retrained.
+    \item \textbf{Simulated Workload Metrics:} Number needed to evaluate ($\text{NNE}$) and alert budget frontiers represent simulated evaluation counts derived retrospectively from complete score trajectories, rather than prospectively measured clinician cognitive workload, review duration, or patient outcomes.
+\end{enumerate}
+
+\section{Conclusions}
+In summary, estimated early warning lead time, evaluability, and bedside alert yield in sepsis prediction are fundamentally governed by surveillance protocol coverage, retrospective phenotyping conventions, and operational workload constraints. The apparent 24-hour advance warning reported in benchmark cohorts largely represents an algebraic consequence of discrete lookback flooring in first-bin assigned episodes, an artifact that persists across modern EHR datasets. Moreover, separating genuine 24-class antimicrobial initiation from paired infection-suspicion labels reverses the apparent advantage of deep sequence architectures and exposes high control pre-treatment alert occupancy. Future informatics evaluations of sepsis clinical decision support should explicitly report surveillance coverage, distinguish structurally induced eligibility from biological lead time, leverage minute-resolved eMAR data with transparent fallback accounting, and benchmark performance under explicit bedside alert ceilings.
+
+\section*{Declarations}
+
+\subsection*{Ethics approval and consent to participate}
+This study was performed using de-identified clinical data from the MIMIC-III (v1.4) and MIMIC-IV (v3.1) databases, collected at Beth Israel Deaconess Medical Center (BIDMC), Boston, MA. Data collection and public sharing were approved by the Institutional Review Boards of BIDMC and the Massachusetts Institute of Technology (MIT). The data were de-identified in accordance with Health Insurance Portability and Accountability Act (HIPAA) Safe Harbor standards; individual patient informed consent was waived by the reviewing IRBs. Access to the databases was granted to the authors under PhysioNet Credentialed Data Use Agreement (DUA). Clinical trial number: not applicable.
+
+\subsection*{Consent for publication}
+Not applicable. No individual personal identifiable data or individual participant details are included in this manuscript.
+
+\subsection*{Availability of data and materials}
+The dataset(s) supporting the conclusions of this article is(are) included within the article (and its additional file(s)). The primary clinical datasets supporting the conclusions of this article are available in the PhysioNet repository:
+\begin{itemize}
+    \item MIMIC-III Clinical Database: \url{https://doi.org/10.13026/C2XW26}~\cite{johnson2016mimiciii}.
+    \item MIMIC-IV Clinical Database: \url{https://doi.org/10.13026/6mm1-ek67}~\cite{johnson2023mimiciv}.
+\end{itemize}
+All reproducible benchmark evaluation pipelines, mathematical audit scripts, cohort extraction queries, and model training configurations are openly available in the GitHub repository:
+\begin{itemize}
+    \item Project Name: Sepsis-Onset-Timing-Paradox
+    \item Project Home Page: \url{https://github.com/AlieShayan/Sepsis-Onset-Timing-Paradox}~\cite{github_repo}
+    \item Reproducibility Manifest: \path{reports/manifest/release_manifest.json} (version \texttt{2.0.0-\allowbreak reproducibility-\allowbreak audit})
+    \item Operating System: Platform independent (Linux, macOS, Windows)
+    \item Programming Language: Python 3.9+, SQL, Shell
+    \item License: MIT License
+    \item Any restrictions to use by non-academics: None.
+    \item Other requirements: Access to the MIMIC-III and MIMIC-IV clinical databases requires credentialed access via PhysioNet, completion of human research participant ethics training (CITI program), and adherence to the PhysioNet Data Use Agreement (DUA).
+\end{itemize}
+
+\subsection*{Competing interests}
+The authors declare that they have no competing interests.
+
+\subsection*{Funding}
+The authors declare that no funding was received for this study.
+
+\subsection*{Authors' contributions}
+AS conceived the study, formulated the mathematical proofs, implemented the data extraction and predictive modeling pipelines, performed the statistical and theoretical alert frontier simulations, and drafted the manuscript. SA provided academic supervision, contributed to methodological design, critically reviewed and revised the manuscript for intellectual content, and approved the final submission. Both authors read and approved the final manuscript.
+
+\subsection*{Acknowledgements}
+The authors thank the Laboratory for Computational Physiology at the Massachusetts Institute of Technology (MIT-LCP) and the clinical data teams at Beth Israel Deaconess Medical Center for curating and maintaining the open-access MIMIC databases.
+
+\subsection*{Use of artificial intelligence and AI-assisted technologies}
+During the preparation of this work, the authors used large language models (specifically Perplexity AI, Anthropic Claude, and Google Gemini interfaces) strictly for English language editing, stylistic refinement, and LaTeX typesetting assistance. The authors independently conceptualized, designed, and executed all mathematical formulations, empirical pipelines, statistical evaluations, and theoretical models. Following the use of these tools, the authors critically reviewed, verified, and edited all content, and take full intellectual responsibility for the factual accuracy, integrity, and conclusions of the publication.
+
+\subsection*{Authors' information}
+$^{1}$Department of Computer Science and Engineering \& IT, School of Electrical and Computer Engineering, Shiraz University, Shiraz, Iran.
+
+\section*{Supplementary Information}
+\begin{itemize}
+    \item \textbf{Additional file 1:}
+    \begin{itemize}
+        \item \textbf{File format:} Portable Document Format (.pdf)
+        \item \textbf{Title of data:} Supplementary Material
+        \item \textbf{Description of data:} Comprehensive supplementary methodology, feature dictionaries, extended cohort progression derivations, and supplementary tables: Table S1A (Cohort Progression Ledger), Table S1B (Baseline Demographic and Clinical Characteristics of Study Cohorts), Table S1C (Medication Clock Specification and Ascertainment Ledger), Table S1D (Cross-Database Lookback Floor Replication in MIMIC-IV v3.1), Table S2 (Complete Model Discrimination and Pairwise Differences), Table S2B (Uniform Pre-Antimicrobial Risk Set $\mathcal{R}_0^{\mathrm{Rx}}$ Benchmark), Table S3A (Operational Alert-Budget Workload Under 12h Refractory Policy), Table S3B (IEEE 754 Score Tie Audit), Table S4 (Two-Axis Subgroup and Timestamp Uncertainty Matrix), Table S5 (Theoretical Alert Budget Frontier Simulation Across Discrimination Regimes), Appendix 1 (TRIPOD+AI Checklist Crosswalk), and Appendix 2 (Computing Environment and Reproducibility Statement).
+    \end{itemize}
+    \item \textbf{Additional file 2:}
+    \begin{itemize}
+        \item \textbf{File format:} Comma-separated values (.csv)
+        \item \textbf{Title of data:} Cohort Progression and Eligibility Ledger
+        \item \textbf{Description of data:} Tabular aggregate progression ledger tracing cohort attrition, surveillance eligibility, consensus onset timing, and pre-suspicion opportunity indicators across all evaluated ICU stays. The ledger contains aggregate counts and summary statistics without row-level protected health information.
+    \end{itemize}
+\end{itemize}
+
+\begin{thebibliography}{36}
+\fontsize{9pt}{11pt}\selectfont
+\setlength{\itemsep}{2pt}
+\setlength{\parsep}{0pt}
+\setlength{\parskip}{0pt}
+
+\bibitem{rudd2020global} Rudd KE, Johnson SC, Agesa KM, et al. Global, regional, and national sepsis incidence and mortality, 1990--2017: analysis for the Global Burden of Disease Study. \textit{Lancet}. 2020;395(10219):200--211. DOI: 10.1016/S0140-6736(19)32989-7.
+
+\bibitem{singer2016sepsis} Singer M, Deutschman CS, Seymour CW, Shankar-Hari M, Annane D, Bauer M, et al. The Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). \textit{JAMA}. 2016;315(8):801--810. DOI: 10.1001/jama.2016.0287.
+
+\bibitem{seymour2016assessment} Seymour CW, Liu VX, Iwashyna TJ, Brunkhorst FM, Rea TD, Scherag A, et al. Assessment of Clinical Criteria for Sepsis: For the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). \textit{JAMA}. 2016;315(8):762--774. DOI: 10.1001/jama.2016.0288.
+
+\bibitem{evans2021surviving} Evans L, Rhodes A, Alhazzani W, Antonelli M, Coopersmith CM, French C, et al. Surviving sepsis campaign: international guidelines for management of sepsis and septic shock 2021. \textit{Intensive Care Med}. 2021;47(11):1181--1247. DOI: 10.1007/s00134-021-06506-y.
+
+\bibitem{kumar2006duration} Kumar A, Roberts D, Wood KE, Light B, Parrillo JE, Sharma S, et al. Duration of hypotension before initiation of effective antimicrobial therapy is the critical determinant of survival in human septic shock. \textit{Crit Care Med}. 2006;34(6):1589--1596. DOI: 10.1097/01.CCM.0000217961.75225.E9.
+
+\bibitem{moor2021early} Moor M, Rieck B, Horn M, Jutzeler CR, Borgwardt K. Early prediction of sepsis in the ICU using machine learning: a systematic review. \textit{Front Med (Lausanne)}. 2021;8:607952. DOI: 10.3389/fmed.2021.607952.
+
+\bibitem{moor2023predicting} Moor M, Bennett N, Plecko D, Horn M, Rieck B, Meinshausen N, et al. Predicting sepsis using deep learning across international sites: a retrospective development and validation study. \textit{EClinicalMedicine}. 2023;62:102124. DOI: 10.1016/j.eclinm.2023.102124.
+
+\bibitem{wang2025methodological} Wang Z, Wang W, Sun C, Li J, Xie S, Xu J, et al. A methodological systematic review of validation and performance of sepsis real-time prediction models. \textit{npj Digit Med}. 2025;8:190. DOI: 10.1038/s41746-025-01587-1.
+
+\bibitem{cohen2024subtle} Cohen SN, Foster J, Foster P, et al. Subtle variation in sepsis-III definitions markedly influences predictive performance within and across methods. \textit{Sci Rep}. 2024;14:1920. DOI: 10.1038/s41598-024-51989-6.
+
+\bibitem{reyna2020early} Reyna MA, Josef CS, Jeter R, Shashikumar SP, Westover MB, Nemati S, et al. Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. \textit{Crit Care Med}. 2020;48(2):210--217. DOI: 10.1097/CCM.0000000000004145.
+
+\bibitem{gu2023mamba} Gu A, Dao T. Mamba: Linear-time sequence modeling with selective state spaces. In: \textit{First Conference on Language Modeling (COLM)}; 2024. arXiv:2312.00752. DOI: 10.48550/arXiv.2312.00752.
+
+\bibitem{gu2022efficiently} Gu A, Goel K, R{\'e} C. Efficiently modeling long sequences with structured state spaces. In: \textit{International Conference on Learning Representations (ICLR)}; 2022. arXiv:2111.00396. DOI: 10.48550/arXiv.2111.00396.
+
+\bibitem{shayan2025enhanced} Shayan A, Afrasiabi S. Enhanced LSTM model for early sepsis prediction using systematic data preprocessing and temporal feature engineering. In: \textit{2025 15th Smart Grid Conference (SGC)}; 2025:1--6. DOI: 10.1109/SGC69320.2025.11372398.
+
+\bibitem{wong2021external} Wong A, Otles E, Donnelly JP, Krumm AE, McCullough J, DeTroyer-Cooley O, et al. External validation of a widely implemented proprietary sepsis prediction model in hospitalized patients. \textit{JAMA Intern Med}. 2021;181(8):1065--1070. DOI: 10.1001/jamainternmed.2021.2626.
+
+\bibitem{adams2022prospective} Adams R, Henry KE, Sridharan A, Soleimani H, Zhan A, Rawat N, et al. Prospective, multi-site study of patient outcomes after implementation of the TREWS machine learning-based early warning system for sepsis. \textit{Nat Med}. 2022;28(7):1455--1460. DOI: 10.1038/s41591-022-01894-0.
+
+\bibitem{henry2022factors} Henry KE, Adams R, Parent C, Soleimani H, Sridharan A, Johnson L, et al. Factors driving provider adoption of the TREWS machine learning-based early warning system and its effects on sepsis treatment timing. \textit{Nat Med}. 2022;28(7):1447--1454. DOI: 10.1038/s41591-022-01895-z.
+
+\bibitem{drew2014insights} Drew BJ, Harris P, Z{\`e}gre-Hemsey JK, Mammone T, Schindler D, Salas-Boni R, et al. Insights into the problem of alarm fatigue with physiologic monitor devices: a comprehensive observational study of consecutive intensive care unit patients. \textit{PLoS One}. 2014;9(10):e110274. DOI: 10.1371/journal.pone.0110274.
+
+\bibitem{ancker2017effects} Ancker JS, Edwards A, Nosal S, Hauser D, Mauer E, Kaushal R, et al. Effects of workload, work complexity, and repeated alerts on alert fatigue in a clinical decision support system. \textit{BMC Med Inform Decis Mak}. 2017;17(1):36. DOI: 10.1186/s12911-017-0430-8.
+
+\bibitem{paine2016systematic} Paine CW, Goel VV, Ely E, Stave CD, Stemler S, et al. Systematic review of physiologic monitor alarm characteristics and pragmatic interventions to reduce alarm frequency. \textit{J Hosp Med}. 2016;11(2):136--144. DOI: 10.1002/jhm.2520.
+
+\bibitem{vandervegt2026novel} van der Vegt AH, Campbell VK, Webb R, et al. A novel, standardised approach to balancing effectiveness, efficiency and utility of surveillance AI prediction models for hospitalised patients using sepsis prediction as an exemplar. \textit{J Am Med Inform Assoc}. 2026;33(2):304--315. DOI: 10.1093/jamia/ocaf192.
+
+\bibitem{do2026continuous} Do DK, Rockenschaub P, Boie SD, et al. The Impact of Evaluation Strategy on Sepsis Prediction Model Performance Metrics in Intensive Care Data: Retrospective Cohort Study. \textit{J Med Internet Res}. 2026;28:e72083. DOI: 10.2196/72083.
+
+\bibitem{kamran2024evaluation} Kamran F, Tjandra D, Heiler A, Virzi J, Singh K, King JE, Valley TS, Wiens J. Evaluation of sepsis prediction models before onset of treatment. \textit{NEJM AI}. 2024;1(3):AIoa2300032. DOI: 10.1056/AIoa2300032.
+
+\bibitem{dutta2026performance} Dutta S, McMurry R, Tasi MC, et al. Performance of a sepsis prediction model across different sepsis definitions. \textit{JAMA Netw Open}. 2026;9(4):e265599. DOI: 10.1001/jamanetworkopen.2026.5599.
+
+\bibitem{weissman2024sepsis} Weissman GE, Hubbard RA, Himes BE, et al. Sepsis prediction models are trained on labels that diverge from clinician-recommended treatment times. \textit{AMIA Annu Symp Proc}. 2024;2024:1215--1224. PMID: 40417569. PMCID: PMC12099352.
+
+\bibitem{goodwin2022timing} Goodwin AJ, Eytan D, Dixon W, et al. Timing errors and temporal uncertainty in clinical databases---A narrative review. \textit{Front Digit Health}. 2022;4:932599. DOI: 10.3389/fdgth.2022.932599.
+
+\bibitem{schamoni2019leveraging} Schamoni S, Lindner HA, Schneider-Lindner V, Thiel M, Riezler S. Leveraging implicit expert knowledge for non-circular machine learning in sepsis prediction. \textit{Artif Intell Med}. 2019;100:101725. DOI: 10.1016/j.artmed.2019.101725.
+
+\bibitem{davis2024framework} Davis SE, Matheny ME, Balu S, Sendak M. A framework for understanding label leakage in machine learning for health care. \textit{J Am Med Inform Assoc}. 2024;31(1):274--280. DOI: 10.1093/jamia/ocad178.
+
+\bibitem{johnson2016mimiciii} Johnson AEW, Pollard TJ, Shen L, Lehman LWH, Feng M, Ghassemi M, et al. MIMIC-III, a freely accessible critical care database. \textit{Sci Data}. 2016;3:160035. DOI: 10.1038/sdata.2016.35.
+
+\bibitem{johnson2018mimiccode} Johnson AEW, Stone DJ, Celi LA, Pollard TJ. The MIMIC Code Repository: enabling reproducibility in critical care research. \textit{J Am Med Inform Assoc}. 2018;25(1):32--39. DOI: 10.1093/jamia/ocx084.
+
+\bibitem{johnson2023mimiciv} Johnson AEW, Bulgarelli L, Shen L, Gayles A, Shammout A, Horng S, et al. MIMIC-IV, a freely accessible electronic health record dataset. \textit{Sci Data}. 2023;10:1. DOI: 10.1038/s41597-022-01899-x.
+
+\bibitem{collins2024tripod} Collins GS, Moons KGM, Dhiman P, Riley RD, Beam AL, et al. TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods. \textit{BMJ}. 2024;385:e078378. DOI: 10.1136/bmj-2023-078378.
+
+\bibitem{vonelm2007strobe} von Elm E, Altman DG, Egger M, Pocock SJ, G{\o}tzsche PC, Vandenbroucke JP; STROBE Initiative. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: guidelines for reporting observational studies. \textit{Lancet}. 2007;370(9596):1453--1457. DOI: 10.1016/S0140-6736(07)61602-X.
+
+\bibitem{saito2015precision} Saito T, Rehmsmeier M. The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets. \textit{PLoS One}. 2015;10(3):e0118432. DOI: 10.1371/journal.pone.0118432.
+
+\bibitem{vancalster2019calibration} Van Calster B, McLernon DJ, van Smeden M, Wynants L, Steyerberg EW. Calibration: the Achilles heel of predictive analytics. \textit{BMC Med}. 2019;17:230. DOI: 10.1186/s12916-019-1466-7.
+
+\bibitem{bates2020reporting} Bates DW, Auerbach A, Schulam P, Wright A, Saria S. Reporting and implementing interventions involving machine learning and artificial intelligence. \textit{Ann Intern Med}. 2020;172(11 Suppl):S137--S144. DOI: 10.7326/M19-0872.
+
+\bibitem{github_repo} Shayan A, Afrasiabi S. Sepsis-Onset-Timing-Paradox: Benchmark Audit and Evaluation Code Repository. GitHub. \url{https://github.com/AlieShayan/Sepsis-Onset-Timing-Paradox}. Accessed 28 Nov 2026.
+
+\end{thebibliography}
+
+\end{document}
