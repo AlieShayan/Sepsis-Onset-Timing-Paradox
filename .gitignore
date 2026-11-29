@@ -31,3 +31,11 @@ reports/tables/tri_onset_labels_*.csv
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+
+# Local journal submission artifacts & cover letters
+Cover_Letter.*
+manuscript/cover_letter.md
+manuscript_bmc_format.*
+Additional_file_1_Supplementary_Material.*
+/Figure*.pdf
+/Table1_Cohort_Progression_Ledger.csv

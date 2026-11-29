@@ -1,8 +1,8 @@
 # Analytical Release Manifest and Reproducibility Checksums
 
 - **Manifest Version:** `2.0.0-reproducibility-audit`
-- **Timestamp:** `2026-11-28T13:59:12.922712+00:00`
-- **Git Commit:** `cb3549b`
+- **Timestamp:** `2026-11-29T05:52:15.554612+00:00`
+- **Git Commit:** `20f6521`
 - **Environment:** Python 3.10.19 | NumPy 1.26.4 | Pandas 1.5.3
 
 ## 1. Tie-Aware First-Alert Predicate Verification
@@ -47,6 +47,4 @@
 | `scripts/metrics/compute_interval_censored_bounds.py` | `5fe903cd5b7fed3d07df7b86ea4fbea38eeb6b1780f0d6540559e1eca3cbcb38` | 11,388 |
 | `scripts/metrics/generate_cross_database_lookback_table.py` | `b28a7f1983268d2af154aece51c56b8af1bdb1097d8584f1a5df1c55d9c6bcc0` | 4,394 |
 | `scripts/figures/generate_jamia_figures.py` | `e100379a4d9289e83d11e8ada8d46f09fe3832151ffa2d80b10dd4ff99d4ca16` | 25,439 |
-| `manuscript_bmc_format.tex` | `bac50220ff7f23ec5ea366e76a352602aa56dae63b2c6d8dac5a1f8d999e5426` | 105,206 |
-| `Additional_file_1_Supplementary_Material.tex` | `f70eb6d9eeef661654d0259c72e4f4131886ee79512b5b9f0b2d29b08ebd0c44` | 128,035 |
 | `manuscript/supplementary_material.md` | `652b02a707727adfa83f3cc2e786b2ed709c018645bd9d944047b60edbccd9ed` | 94,634 |

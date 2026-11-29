@@ -1,9 +1,9 @@
 {
   "manifest_version": "2.0.0-reproducibility-audit",
-  "timestamp_utc": "2026-11-28T13:59:12.922712+00:00",
-  "git_commit": "cb3549b",
+  "timestamp_utc": "2026-11-29T05:52:15.554612+00:00",
+  "git_commit": "20f6521",
   "environment": {
-    "os": "Linux-7.3.6-1-cachyos-x86_64-with-glibc2.44",
+    "os": "Linux-7.3.6-3-cachyos-x86_64-with-glibc2.44",
     "python": "3.10.19",
     "numpy": "1.26.4",
     "pandas": "1.5.3",
@@ -416,14 +416,6 @@
     "scripts/figures/generate_jamia_figures.py": {
       "sha256": "e100379a4d9289e83d11e8ada8d46f09fe3832151ffa2d80b10dd4ff99d4ca16",
       "size_bytes": 25439
-    },
-    "manuscript_bmc_format.tex": {
-      "sha256": "bac50220ff7f23ec5ea366e76a352602aa56dae63b2c6d8dac5a1f8d999e5426",
-      "size_bytes": 105206
-    },
-    "Additional_file_1_Supplementary_Material.tex": {
-      "sha256": "f70eb6d9eeef661654d0259c72e4f4131886ee79512b5b9f0b2d29b08ebd0c44",
-      "size_bytes": 128035
     },
     "manuscript/supplementary_material.md": {
       "sha256": "652b02a707727adfa83f3cc2e786b2ed709c018645bd9d944047b60edbccd9ed",

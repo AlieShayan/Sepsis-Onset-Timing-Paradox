@@ -173,8 +173,8 @@ def main():
         PROJECT_ROOT / "scripts" / "metrics" / "generate_cross_database_lookback_table.py",
         PROJECT_ROOT / "scripts" / "figures" / "generate_jamia_figures.py",
         # Manuscript Sources
-        PROJECT_ROOT / "manuscript_bmc_format.tex",
-        PROJECT_ROOT / "Additional_file_1_Supplementary_Material.tex",
+        #PROJECT_ROOT / "manuscript_bmc_format.tex",
+        #PROJECT_ROOT / "Additional_file_1_Supplementary_Material.tex",
         PROJECT_ROOT / "manuscript" / "supplementary_material.md",
     ]
 
